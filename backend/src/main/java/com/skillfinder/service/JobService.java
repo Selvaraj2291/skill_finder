@@ -21,5 +21,5 @@ public class JobService {
             .filter(j -> query == null || query.isBlank() || (j.title()+" "+j.skills()).toLowerCase().contains(query.toLowerCase()))
             .filter(j -> workMode == null || workMode.isBlank() || j.workMode().equalsIgnoreCase(workMode)).toList();
     }
-    public List<Job> all() { return jobs; }
+    public List<Job> all() { Map<Long,Job> all=new LinkedHashMap<>();jobs.forEach(j->all.put(j.id(),j));liveFeeds.getJobs().forEach(j->all.put(j.id(),j));return List.copyOf(all.values()); }
 }
