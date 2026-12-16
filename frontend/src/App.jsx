@@ -61,6 +61,17 @@ export default function App(){
   ]).finally(()=>{if(active)setLoadingData(false);});
   return()=>{active=false;};
  },[token]);
+ useEffect(()=>{
+  if(!token)return;
+  const term=query.trim();
+  if(term.length<2){if(apiJobs===null)return;let active=true;apiRequest("/jobs",token).then(items=>{if(active)setApiJobs(items.map(fromApiJob));}).catch(()=>{});return()=>{active=false;};}
+  let active=true;
+  const timer=setTimeout(()=>{
+   const params=new URLSearchParams({q:term,location:locationFilter==="All"?"India":locationFilter,page:"1"});
+   apiRequest("/jobs/search?"+params.toString(),token).then(items=>{if(active)setApiJobs(items.map(fromApiJob));}).catch(error=>{if(active)setNotice("Multi-source search unavailable: "+error.message);});
+  },1100);
+  return()=>{active=false;clearTimeout(timer);};
+ },[query,locationFilter,token]);
  const submitAuth=async e=>{e.preventDefault();setAuthBusy(true);setNotice("");try{const result=await apiRequest("/auth/"+authMode,null,{method:"POST",body:JSON.stringify({email:authEmail,password:authPassword})});localStorage.setItem("sf-token",result.token);localStorage.setItem("sf-email",result.email);setAuthEmail(result.email);setToken(result.token);setNotice(authMode==="register"?"Account created successfully.":"Welcome back.");}catch(error){setNotice(error.message);}finally{setAuthBusy(false);}};
  const logout=()=>{["sf-token","sf-email","sf-profile","sf-saved","sf-tracker","sf-application-ids"].forEach(key=>localStorage.removeItem(key));setToken("");setAuthEmail("");setApiJobs(null);setSaved([]);setTracker({});setApplicationIds({});setProfile({name:"",role:"Software Engineer",location:"",experience:"0",skills:[]});setNotice("You have been signed out.");};
 
