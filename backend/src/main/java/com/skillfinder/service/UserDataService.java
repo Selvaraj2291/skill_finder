@@ -1,0 +1,18 @@
+package com.skillfinder.service;
+import com.fasterxml.jackson.core.JsonProcessingException;import com.fasterxml.jackson.databind.ObjectMapper;import com.skillfinder.dto.*;import com.skillfinder.entity.*;import com.skillfinder.model.*;import com.skillfinder.repository.*;import org.springframework.stereotype.Service;import org.springframework.transaction.annotation.Transactional;import java.util.*;
+@Service public class UserDataService {
+private final AppUserRepository users;private final ResumeProfileRepository profiles;private final SavedJobRepository saved;private final JobApplicationRepository apps;private final ObjectMapper mapper;
+public UserDataService(AppUserRepository u,ResumeProfileRepository p,SavedJobRepository s,JobApplicationRepository a,ObjectMapper m){users=u;profiles=p;saved=s;apps=a;mapper=m;}
+private AppUser user(String email){return users.findByEmailIgnoreCase(email).orElseThrow(()->new IllegalStateException("Authenticated account was not found."));}
+private String json(Object o){try{return mapper.writeValueAsString(o);}catch(JsonProcessingException e){throw new IllegalStateException("Could not store data.");}}
+private <T>T read(String s,Class<T> t){try{return mapper.readValue(s,t);}catch(Exception e){throw new IllegalStateException("Stored data could not be read.");}}
+@Transactional public ResumeProfile saveProfile(String email,ResumeProfile profile){AppUser u=user(email);ResumeProfileEntity e=profiles.findByUserId(u.getId()).orElseGet(()->new ResumeProfileEntity(u,json(profile)));e.setProfileJson(json(profile));profiles.save(e);return profile;}
+@Transactional(readOnly=true) public Optional<ResumeProfile> getProfile(String email){AppUser u=user(email);return profiles.findByUserId(u.getId()).map(e->read(e.getProfileJson(),ResumeProfile.class));}
+@Transactional public void saveJob(String email,Job job){if(job.id()==null)throw new IllegalArgumentException("Job ID is required.");AppUser u=user(email);if(saved.findByUserIdAndJobId(u.getId(),job.id()).isEmpty())saved.save(new SavedJobEntity(u,job.id(),json(job)));}
+@Transactional(readOnly=true) public List<Job> getSavedJobs(String email){return saved.findAllByUserIdOrderBySavedAtDesc(user(email).getId()).stream().map(e->read(e.getJobJson(),Job.class)).toList();}
+@Transactional public void deleteSavedJob(String email,Long jobId){saved.deleteByUserIdAndJobId(user(email).getId(),jobId);}
+@Transactional public Long addApplication(String email,ApplicationRequest r){validateStatus(r.status());AppUser u=user(email);return apps.save(new JobApplicationEntity(u,r.job().id(),json(r.job()),r.status(),r.appliedDate(),r.notes())).getId();}
+@Transactional(readOnly=true) public List<Map<String,Object>> getApplications(String email){return apps.findAllByUserIdOrderByUpdatedAtDesc(user(email).getId()).stream().map(e->{Map<String,Object> m=new LinkedHashMap<>();m.put("id",e.getId());m.put("job",read(e.getJobJson(),Job.class));m.put("status",e.getStatus());m.put("appliedDate",e.getAppliedDate());m.put("notes",e.getNotes());return m;}).toList();}
+@Transactional public void updateApplication(String email,Long id,ApplicationUpdateRequest r){validateStatus(r.status());JobApplicationEntity e=apps.findByIdAndUserId(id,user(email).getId()).orElseThrow(()->new IllegalArgumentException("Application record was not found."));e.update(r.status(),r.appliedDate(),r.notes());}
+private void validateStatus(String s){if(!Set.of("Saved","Applied","Interview","Offer","Rejected").contains(s))throw new IllegalArgumentException("Status must be Saved, Applied, Interview, Offer or Rejected.");}
+}

@@ -1,64 +1,31 @@
 package com.skillfinder.controller;
-
-import com.skillfinder.model.*;
-import com.skillfinder.service.*;
-import org.springframework.http.MediaType;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
-import java.util.*;
-
-@RestController
-@RequestMapping("/api")
-@CrossOrigin(origins = "http://localhost:5173")
+import com.skillfinder.dto.*;import com.skillfinder.model.*;import com.skillfinder.service.*;import jakarta.validation.Valid;import org.springframework.http.MediaType;import org.springframework.web.bind.annotation.*;import org.springframework.web.multipart.MultipartFile;import java.security.Principal;import java.util.*;
+@RestController @RequestMapping("/api")
 public class ApiController {
-    private final ResumeParserService parser;
-    private final JobService jobs;
-    private final MatchingService matching;
-    private ResumeProfile latestProfile;
-
-    public ApiController(ResumeParserService parser, JobService jobs, MatchingService matching) {
-        this.parser = parser; this.jobs = jobs; this.matching = matching;
-    }
-
-    @PostMapping(value="/resumes/upload", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResumeProfile upload(@RequestPart("file") MultipartFile file) throws Exception {
-        if (file.isEmpty() || file.getSize() > 5 * 1024 * 1024) throw new IllegalArgumentException("File is empty or exceeds 5 MB.");
-        String name = Optional.ofNullable(file.getOriginalFilename()).orElse("").toLowerCase();
-        if (!name.endsWith(".pdf") && !name.endsWith(".docx")) throw new IllegalArgumentException("Upload a PDF or DOCX file.");
-        latestProfile = parser.parse(parser.extractText(file));
-        return latestProfile;
-    }
-
-    @PostMapping("/resumes/parse-text")
-    public ResumeProfile parseText(@RequestBody Map<String,String> body) {
-        latestProfile = parser.parse(body.getOrDefault("text", ""));
-        return latestProfile;
-    }
-
-    @GetMapping("/profile")
-    public ResumeProfile profile() { return latestProfile; }
-
-    @PutMapping("/profile")
-    public ResumeProfile updateProfile(@RequestBody ResumeProfile profile) {
-        latestProfile = profile; return latestProfile;
-    }
-
-    @GetMapping("/jobs")
-    public List<Job> jobs(@RequestParam(required=false) String company,
-                          @RequestParam(required=false) String location,
-                          @RequestParam(required=false) String q,
-                          @RequestParam(required=false) String workMode) {
-        return jobs.search(company, location, q, workMode, null);
-    }
-
-    @GetMapping("/jobs/matches")
-    public List<JobMatch> matches(@RequestParam(defaultValue="0") int minScore,
-                                  @RequestParam(required=false) String company,
-                                  @RequestParam(required=false) String location,
-                                  @RequestParam(required=false) String q,
-                                  @RequestParam(required=false) String workMode) {
-        if (latestProfile == null) throw new IllegalStateException("Upload or paste a resume first.");
-        List<Job> filtered = jobs.search(company, location, q, workMode, null);
-        return matching.match(latestProfile, filtered, minScore);
-    }
+private final ResumeParserService parser;private final JobService jobs;private final MatchingService matching;private final UserDataService data;
+public ApiController(ResumeParserService p,JobService j,MatchingService m,UserDataService d){parser=p;jobs=j;matching=m;data=d;}
+@PostMapping(value="/resumes/upload",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+public ResumeProfile upload(@RequestPart("file") MultipartFile file,Principal principal)throws Exception{
+if(file.isEmpty()||file.getSize()>5*1024*1024)throw new IllegalArgumentException("File is empty or exceeds 5 MB.");
+String name=Optional.ofNullable(file.getOriginalFilename()).orElse("").toLowerCase(Locale.ROOT);
+if(!name.endsWith(".pdf")&&!name.endsWith(".docx"))throw new IllegalArgumentException("Upload a PDF or DOCX file.");
+return data.saveProfile(principal.getName(),parser.parse(parser.extractText(file)));
+}
+@PostMapping("/resumes/parse-text") public ResumeProfile parseText(@RequestBody Map<String,String> body,Principal principal){
+String text=body==null?"":body.getOrDefault("text","");if(text.isBlank())throw new IllegalArgumentException("Resume text cannot be empty.");
+return data.saveProfile(principal.getName(),parser.parse(text));
+}
+@GetMapping("/profile") public ResumeProfile profile(Principal p){return data.getProfile(p.getName()).orElseThrow(()->new IllegalStateException("No resume profile found. Upload or paste a resume first."));}
+@PutMapping("/profile") public ResumeProfile updateProfile(@Valid @RequestBody ResumeProfile profile,Principal p){return data.saveProfile(p.getName(),profile);}
+@GetMapping("/jobs") public List<Job> jobs(@RequestParam(required=false)String company,@RequestParam(required=false)String location,@RequestParam(required=false)String q,@RequestParam(required=false)String workMode){return jobs.search(company,location,q,workMode,null);}
+@GetMapping("/jobs/matches") public List<JobMatch> matches(@RequestParam(defaultValue="0")int minScore,@RequestParam(required=false)String company,@RequestParam(required=false)String location,@RequestParam(required=false)String q,@RequestParam(required=false)String workMode,Principal p){
+ResumeProfile profile=data.getProfile(p.getName()).orElseThrow(()->new IllegalStateException("Upload or paste a resume first."));
+return matching.match(profile,jobs.search(company,location,q,workMode,null),Math.max(0,Math.min(100,minScore)));
+}
+@PostMapping("/saved-jobs") public Map<String,String> saveJob(@RequestBody Job job,Principal p){data.saveJob(p.getName(),job);return Map.of("message","Job saved.");}
+@GetMapping("/saved-jobs") public List<Job> savedJobs(Principal p){return data.getSavedJobs(p.getName());}
+@DeleteMapping("/saved-jobs/{jobId}") public Map<String,String> deleteSavedJob(@PathVariable Long jobId,Principal p){data.deleteSavedJob(p.getName(),jobId);return Map.of("message","Saved job removed.");}
+@PostMapping("/applications") public Map<String,Object> addApplication(@Valid @RequestBody ApplicationRequest r,Principal p){return Map.of("id",data.addApplication(p.getName(),r),"message","Application record created.");}
+@GetMapping("/applications") public List<Map<String,Object>> applications(Principal p){return data.getApplications(p.getName());}
+@PatchMapping("/applications/{id}") public Map<String,String> updateApplication(@PathVariable Long id,@Valid @RequestBody ApplicationUpdateRequest r,Principal p){data.updateApplication(p.getName(),id,r);return Map.of("message","Application updated.");}
 }

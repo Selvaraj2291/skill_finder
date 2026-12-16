@@ -1,0 +1,8 @@
+package com.skillfinder.service;
+import com.skillfinder.dto.*;import com.skillfinder.entity.AppUser;import com.skillfinder.repository.AppUserRepository;import com.skillfinder.security.JwtService;import org.springframework.security.authentication.AuthenticationManager;import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;import org.springframework.security.crypto.password.PasswordEncoder;import org.springframework.stereotype.Service;import org.springframework.transaction.annotation.Transactional;
+@Service public class AuthService {
+private final AppUserRepository users;private final PasswordEncoder encoder;private final AuthenticationManager manager;private final JwtService jwt;
+public AuthService(AppUserRepository users,PasswordEncoder encoder,AuthenticationManager manager,JwtService jwt){this.users=users;this.encoder=encoder;this.manager=manager;this.jwt=jwt;}
+@Transactional public AuthResponse register(RegisterRequest r){String email=r.email().trim().toLowerCase();if(users.existsByEmailIgnoreCase(email))throw new IllegalArgumentException("An account with this email already exists.");users.save(new AppUser(email,encoder.encode(r.password())));return new AuthResponse(jwt.generate(email),"Bearer",email);}
+public AuthResponse login(LoginRequest r){String email=r.email().trim().toLowerCase();manager.authenticate(new UsernamePasswordAuthenticationToken(email,r.password()));return new AuthResponse(jwt.generate(email),"Bearer",email);}
+}
