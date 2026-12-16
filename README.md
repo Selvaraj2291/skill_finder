@@ -3,65 +3,78 @@
 Skill Finder is an MVP career-search workspace for resume-based job discovery, explainable skill matching, saved opportunities and application tracking.
 
 ## Project layout
-- `frontend/`: React 18 + Vite single-page application.
+- `frontend/`: React 18 + Vite application.
 - `backend/`: Java 21 + Spring Boot REST API.
-- `backend/src/main/java/com/skillfinder/service/ResumeParserService.java`: PDF/DOCX text extraction and basic profile parsing.
-
-## Database configuration
-
-### Local development (default)
-The backend uses a persistent H2 file database by default. PostgreSQL is **not required** to start the backend locally.
-
-From `backend/` run:
-```bash
-mvn spring-boot:run
-```
-H2 console (local development only): http://localhost:8080/h2-console
-JDBC URL: `jdbc:h2:file:./data/skillfinder;MODE=PostgreSQL;DB_CLOSE_ON_EXIT=FALSE`
-Username: `sa`; password: empty.
-
-### Production
-Set `SPRING_PROFILES_ACTIVE=postgres` and configure:
-- `DB_URL`: PostgreSQL JDBC URL
-- `DB_USERNAME`: database username
-- `DB_PASSWORD`: database password
-- `PORT`: optional server port (defaults to 8080)
-
-The production profile disables the H2 console and validates the schema rather than automatically changing it.
+- Backend resume parsing supports PDF and DOCX text extraction.
 
 ## Run locally
 
-### Frontend
+### Backend
+Requires Java 21 and Maven. From `backend/`:
+
 ```bash
-cd frontend
+mvn spring-boot:run
+```
+
+The default local database is persistent file-based H2. PostgreSQL is not required for local development.
+
+- API: http://localhost:8080
+- H2 console (local only): http://localhost:8080/h2-console
+- JDBC URL: `jdbc:h2:file:./data/skillfinder;MODE=PostgreSQL;DB_CLOSE_ON_EXIT=FALSE`
+- H2 username: `sa`; password: empty.
+
+### Frontend
+From `frontend/`:
+
+```bash
 npm install
 npm run dev
 ```
-Vite runs at http://localhost:5173 and proxies `/api` requests to the backend at http://localhost:8080.
 
-For a separately hosted backend, set `VITE_API_BASE_URL` to its base API URL before building the frontend.
+Vite runs at http://localhost:5173 and proxies `/api` requests to the backend.
 
-### Backend
-Requires Java 21 and Maven. See the database configuration above. API runs at http://localhost:8080.
+For a separately hosted backend, set `VITE_API_BASE_URL` to the API base URL before building the frontend (for example, `https://api.example.com/api`).
 
-## Current MVP capabilities
+## Authentication and persistence
+
+- Register: `POST /api/auth/register` with `{ "email": "...", "password": "minimum 8 characters" }`.
+- Login: `POST /api/auth/login` with email and password.
+- Both return a short-lived JWT. Send it as `Authorization: Bearer <token>` for private endpoints.
+- Passwords are stored as BCrypt hashes, never as plain text.
+- Resume profile, saved jobs and application records are stored in database tables and scoped to the authenticated user.
+- Public endpoint: `GET /api/jobs`.
+- Private endpoints include `/api/profile`, `/api/resumes/*`, `/api/saved-jobs`, `/api/applications`, and `/api/jobs/matches`.
+
+The browser stores the JWT in localStorage in this MVP. For a hardened production deployment, consider a secure HttpOnly cookie-based session, refresh-token rotation, rate limiting, email verification, password reset, audit logging and a security review.
+
+## PostgreSQL production profile
+
+Set `SPRING_PROFILES_ACTIVE=postgres` and configure these server environment variables:
+- `DB_URL`: PostgreSQL JDBC URL, such as `jdbc:postgresql://HOST:5432/skillfinder`
+- `DB_USERNAME`: database username
+- `DB_PASSWORD`: database password
+- `JWT_SECRET`: a randomly generated secret of at least 32 UTF-8 bytes; never commit it to GitHub
+- `CORS_ALLOWED_ORIGINS`: exact public frontend origin, e.g. `https://your-site.example`
+- `JWT_EXPIRATION_MINUTES`: optional, defaults to 60
+- `PORT`: optional, defaults to 8080
+
+Do not use the local development JWT secret in production. The PostgreSQL profile disables the H2 console. Database schema auto-update is currently enabled for the MVP; before production launch, replace it with reviewed Flyway/Liquibase migrations and set Hibernate DDL mode to validate.
+
+## Current MVP capabilities and limitations
 - Candidate resume upload (PDF/DOCX) or pasted resume text.
 - Basic candidate profile extraction and editable profile fields.
 - Job discovery with illustrative sample listings, filters and explainable match scores.
-- Saved jobs and application tracking stored in browser local storage.
+- Account-backed resume profile, saved jobs and application tracker.
 - Responsive dashboard and career insights.
-
-## Important limitations
 - Included job listings are illustrative demo data, not live or verified vacancies. Application links lead to employer career pages.
 - Resume parsing uses basic text/keyword extraction, not a production-grade AI parser.
-- The current API stores the latest parsed profile in application memory and is not multi-user.
-- No production authentication, user isolation, payment processing, email alerts, live job feeds, or AI-provider integration is included.
-- Do not upload real sensitive resumes to a public deployment until authentication, authorization, encrypted persistence, privacy controls, validation, rate limiting and security testing are implemented.
-- Free/Pro plan screens are product previews only; no billing or server-side entitlement enforcement exists.
+- Free/Pro plan screens are previews only; payment processing, live job feeds, email alerts and AI-provider integration are not included.
+- JWT is currently stored in browser localStorage. Do not treat this MVP as production-hardened until the remaining security checklist is completed.
 
-## Production milestones
-1. Add authentication and user-scoped persistence.
-2. Integrate authorized job feeds/company ATS sources and deduplication/expiry handling.
-3. Add robust resume parsing, user consent, export and deletion workflows.
-4. Implement secure subscription entitlements and payment provider integration.
-5. Add automated tests, observability, CI/CD and production security review.
+## Production checklist
+1. Configure PostgreSQL, strong JWT secret and exact CORS origin in the hosting provider.
+2. Add Flyway/Liquibase migrations and database backup/restore.
+3. Add rate limiting, email verification, password reset and token revocation/refresh strategy.
+4. Add secure resume storage, retention policy, export and account deletion.
+5. Integrate authorized live job feeds with deduplication and expiry.
+6. Add observability, CI/CD deployment checks and independent security review.
