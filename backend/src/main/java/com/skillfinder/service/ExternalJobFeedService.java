@@ -119,11 +119,22 @@ public class ExternalJobFeedService {
     }
     private double[] extractExperience(String description) {
         String value=description==null?"":description.toLowerCase(Locale.ROOT);
-        java.util.regex.Matcher range=java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:-|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)\\s*(?:of)?\\s*(?:experience|exp)").matcher(value);
-        if(range.find())return new double[]{Double.parseDouble(range.group(1)),Double.parseDouble(range.group(2))};
-        java.util.regex.Matcher min=java.util.regex.Pattern.compile("(?:minimum(?:\\s+of)?|min\\.?|at least)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)").matcher(value);
-        if(min.find()){double n=Double.parseDouble(min.group(1));return new double[]{n,Math.max(n,15)};}
-        java.util.regex.Matcher simple=java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\+?\\s*(?:years?|yrs?)\\s*(?:of)?\\s*(?:relevant )?(?:experience|exp)").matcher(value);
+        // Match explicit ranges such as "2-5 years", "2 to 5 yrs" and
+        // "2-5 years of experience" (the trailing word is often omitted).
+        java.util.regex.Matcher range=java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:-|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)(?:\\s+of)?(?:\\s+(?:relevant|professional|work|industry))?(?:\\s+(?:experience|exp))?").matcher(value);
+        if(range.find()) {
+            double lower=Double.parseDouble(range.group(1)),upper=Double.parseDouble(range.group(2));
+            if(upper>=lower)return new double[]{lower,upper};
+        }
+        // Open-ended requirements: "2+ years", "minimum of 2 years",
+        // "at least 2 years' experience".
+        java.util.regex.Matcher min=java.util.regex.Pattern.compile("(?:minimum(?:\\s+of)?|min\\.?|at least)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:\\+\\s*)?(?:years?|yrs?)|(?<![a-z0-9])(\\d+(?:\\.\\d+)?)\\s*\\+\\s*(?:years?|yrs?)").matcher(value);
+        if(min.find()) {
+            String number=min.group(1)!=null?min.group(1):min.group(2);
+            double n=Double.parseDouble(number);
+            return new double[]{n,Math.max(n,15)};
+        }
+        java.util.regex.Matcher simple=java.util.regex.Pattern.compile("(?<![a-z0-9])(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)\\s*(?:of)?\\s*(?:relevant |professional |work )?(?:experience|exp)").matcher(value);
         if(simple.find()){double n=Double.parseDouble(simple.group(1));return new double[]{n,Math.max(n,15)};}
         return new double[]{0,0};
     }
