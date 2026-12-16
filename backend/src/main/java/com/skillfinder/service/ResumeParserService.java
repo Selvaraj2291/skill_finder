@@ -49,7 +49,7 @@ public class ResumeParserService {
             List.of("Java Developer", "Software Engineer") : List.of("Software Engineer");
         List<String> domains = source.toLowerCase(Locale.ROOT).contains("bank") ? List.of("Banking") : List.of("IT");
         return new ResumeProfile(name, email, phone, source.length() > 240 ? source.substring(0,240) : source,
-            years, skills, List.of(), List.of(), roles, domains, List.of(), List.of(), List.of(), List.of(),
+            years, skills, List.of(), List.of(), roles, domains, List.of(), List.of(), List.of(), List.of(), roles,
             years >= 5 ? "Mid-level" : "Early career");
     }
 
