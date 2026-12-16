@@ -10,4 +10,11 @@ private ResumeProfile profile(){return new ResumeProfile("Test Candidate","test@
 @Test void matchesWithoutProfileReturnsConflict()throws Exception{when(data.getProfile("test@example.com")).thenReturn(Optional.empty());mvc.perform(get("/api/jobs/matches").principal(()->"test@example.com")).andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("Upload or paste a resume first."));}
 @Test void uploadRejectsUnsupportedType()throws Exception{MockMultipartFile f=new MockMultipartFile("file","resume.txt","text/plain","text".getBytes());mvc.perform(multipart("/api/resumes/upload").file(f)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("Upload a PDF or DOCX file."));}
 @Test void uploadRejectsEmptyFile()throws Exception{MockMultipartFile f=new MockMultipartFile("file","resume.pdf","application/pdf",new byte[0]);mvc.perform(multipart("/api/resumes/upload").file(f)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("File is empty or exceeds 5 MB."));}
+@Test void uploadRejectsCorruptedPdfWithReadableValidationMessage()throws Exception{
+MockMultipartFile f=new MockMultipartFile("file","resume.pdf","application/pdf","not a real pdf".getBytes());
+mvc.perform(multipart("/api/resumes/upload").file(f).principal(()->"test@example.com"))
+.andExpect(status().isBadRequest())
+.andExpect(jsonPath("$.error").value("The uploaded resume could not be read. Please upload a valid PDF or DOCX file."));
+}
+
 }
