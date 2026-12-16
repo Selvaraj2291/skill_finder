@@ -118,7 +118,7 @@ jobs:
           for attempt in $(seq 1 40); do
             if curl --fail --silent http://127.0.0.1:8080/api/health; then
               echo "Application health check passed."
-              curl --fail --silent http://127.0.0.1:8080/ | grep -q 'id="root"'
+              curl --fail --silent http://127.0.0.1:8080/ | grep -q 'Career Intelligence'
               exit 0
             fi
             sleep 3
