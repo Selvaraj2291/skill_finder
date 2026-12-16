@@ -38,3 +38,17 @@ The production feed refreshes every 30 minutes by default. A feed outage is isol
 ## Compliance and next steps
 
 These are public employer job-board endpoints, accessed read-only. Do not bypass login walls, CAPTCHA, bot controls or terms that prohibit automated access. Review the registry regularly and remove unavailable boards. Add new ATS adapters only after confirming public API availability and applicable terms.
+
+
+## Jooble India search integration
+
+Skill Finder supports an optional on-demand Jooble India publisher API integration.
+
+1. Register for the India publisher API at https://in.jooble.org/api/about.
+2. Submit the publisher form and wait for Jooble to issue an API key.
+3. Add the key to the Railway app service as `JOOBLE_API_KEY`. Never put it in frontend variables or commit it to Git.
+4. The backend uses `https://in.jooble.org/api/{key}` by default. Override with `JOOBLE_API_ENDPOINT` only if Jooble supplies a different regional endpoint.
+5. Search requests use the entered keyword and selected location. The backend combines Jooble results with configured Greenhouse and Lever employer feeds and removes duplicate company/title/location combinations.
+6. Search responses are cached for 15 minutes to reduce calls. Jooble's published REST API documentation currently states a free allowance of 100 requests per day per country key; monitor the account limit.
+
+The API key is optional: without it, the existing employer feeds continue working. Jooble results retain their Jooble/source attribution and the original vacancy link supplied by Jooble. Job seekers apply on the original destination. Do not scrape LinkedIn, Naukri or other platforms outside their permitted access methods.
