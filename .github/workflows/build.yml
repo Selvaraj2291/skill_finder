@@ -14,12 +14,9 @@ jobs:
   frontend:
     name: React build
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
     steps:
-      # Avoid git checkout: this repository currently advertises SHA-256 object IDs,
-      # but the hosted checkout client negotiates SHA-1.
+      # Download archive instead of git checkout because the repository currently
+      # advertises SHA-256 object IDs, incompatible with the runner's SHA-1 fetch.
       - name: Download repository source archive
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,16 +34,15 @@ jobs:
         with:
           node-version: 22
       - name: Install frontend dependencies
+        working-directory: frontend
         run: npm install --no-audit --no-fund
       - name: Build React application
+        working-directory: frontend
         run: npm run build
 
   backend:
     name: Spring Boot tests
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - name: Download repository source archive
         env:
@@ -68,4 +64,5 @@ jobs:
           cache: maven
           cache-dependency-path: backend/pom.xml
       - name: Build and test Spring Boot backend
+        working-directory: backend
         run: mvn --batch-mode --no-transfer-progress verify
