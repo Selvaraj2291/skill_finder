@@ -21,7 +21,7 @@ public class ResumeDocumentService {
         try {
             String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
             var entity=documents.findByUser_EmailIgnoreCase(email)
-                .map(existing -> {documents.delete(existing);return new ResumeDocumentEntity(user,filename,contentType,bytes,hash);})
+                .map(existing -> {documents.delete(existing);documents.flush();return new ResumeDocumentEntity(user,filename,contentType,bytes,hash);})
                 .orElseGet(()->new ResumeDocumentEntity(user,filename,contentType,bytes,hash));
             var saved=documents.save(entity);
             return metadata(saved);
