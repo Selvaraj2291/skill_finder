@@ -1,0 +1,89 @@
+package com.skillfinder.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.skillfinder.model.Job;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+@Service
+public class ExternalJobFeedService {
+    private final RestClient http=RestClient.builder().build();
+    private final ObjectMapper json=new ObjectMapper();
+    private final List<String> greenhouseBoards;
+    private final List<String> leverSites;
+    private final AtomicReference<List<Job>> cache=new AtomicReference<>(List.of());
+
+    public ExternalJobFeedService(
+        @Value("${app.jobs.greenhouse-boards:}") String greenhouse,
+        @Value("${app.jobs.lever-sites:}") String lever) {
+        greenhouseBoards=parseSlugs(greenhouse);leverSites=parseSlugs(lever);
+        refresh();
+    }
+
+    private List<String> parseSlugs(String value) {
+        if(value==null||value.isBlank())return List.of();
+        return Arrays.stream(value.split(",")).map(String::trim)
+            .filter(s->s.matches("[A-Za-z0-9_-]{1,80}")).distinct().toList();
+    }
+
+    @Scheduled(fixedDelayString="${app.jobs.refresh-ms:1800000}",initialDelayString="${app.jobs.initial-delay-ms:60000}")
+    public void refresh() {
+        Map<Long,Job> unique=new LinkedHashMap<>();
+        for(String board:greenhouseBoards) {
+            try {
+                JsonNode root=http.get().uri("https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true",board)
+                    .retrieve().body(JsonNode.class);
+                JsonNode items=root==null?null:root.path("jobs");
+                if(items!=null&&items.isArray())for(JsonNode item:items) {
+                    String title=text(item,"title"),url=text(item,"absolute_url");
+                    if(title.isBlank()||!validJobUrl(url))continue;
+                    String location=item.path("location").path("name").asText("Not specified");
+                    List<String> skills=List.of();
+                    String company=board;
+                    long id=stableId("greenhouse:"+board+":"+item.path("id").asText());
+                    unique.put(id,new Job(id,title,company,"Verified live listing",location,"Not specified",0,0,
+                        "Not disclosed","Full-time",posted(item.path("updated_at").asText()),skills,"Not specified",url));
+                }
+            } catch(Exception ignored) { /* one unavailable board must not break discovery */ }
+        }
+        for(String site:leverSites) {
+            try {
+                JsonNode root=http.get().uri("https://api.lever.co/v0/postings/{site}?mode=json",site)
+                    .retrieve().body(JsonNode.class);
+                if(root!=null&&root.isArray())for(JsonNode item:root) {
+                    String title=text(item,"text"),url=text(item,"hostedUrl");
+                    if(title.isBlank()||!validJobUrl(url))continue;
+                    String location=item.path("categories").path("location").asText("Not specified");
+                    String mode=item.path("workplaceType").asText("Not specified");
+                    long id=stableId("lever:"+site+":"+text(item,"id"));
+                    unique.put(id,new Job(id,title,site,"Verified live listing",location,mode,0,0,
+                        "Not disclosed","Full-time",posted(item.path("createdAt").asText()),List.of(),"Not specified",url));
+                }
+            } catch(Exception ignored) { /* feed failures are isolated */ }
+        }
+        cache.set(List.copyOf(unique.values()));
+    }
+
+    public List<Job> getJobs(){return cache.get();}
+    private String text(JsonNode n,String field){return n.path(field).asText("");}
+    private boolean validJobUrl(String value){return value!=null&&value.matches("https://[^\\s]+");}
+    private long stableId(String key){
+        try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));long value=0;for(int i=0;i<8;i++)value=(value<<8)|(hash[i]&255L);return value&Long.MAX_VALUE;}
+        catch(Exception e){return (long)key.hashCode()&0x7fffffffL;}
+    }
+    private String posted(String value){
+        if(value==null||value.isBlank())return "Recently";
+        try{return DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC).format(Instant.parse(value));}
+        catch(Exception ignored){return "Recently";}
+    }
+}
