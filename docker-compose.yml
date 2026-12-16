@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: skillfinder
+      POSTGRES_USER: skillfinder
+      POSTGRES_PASSWORD: local_skillfinder_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - skillfinder-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skillfinder -d skillfinder"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres
+      PORT: 8080
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: skillfinder
+      PGUSER: skillfinder
+      PGPASSWORD: local_skillfinder_password
+      JWT_SECRET: local-compose-only-change-this-secret-32bytes-min
+      CORS_ALLOWED_ORIGINS: http://localhost:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "8080"
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "8081:8080"
+    depends_on:
+      - backend
+
+volumes:
+  skillfinder-postgres:
