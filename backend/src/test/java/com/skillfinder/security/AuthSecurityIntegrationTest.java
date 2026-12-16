@@ -69,4 +69,58 @@ class AuthSecurityIntegrationTest {
                         .content("{\"email\":\"weak@example.com\",\"password\":\"123\"}"))
                 .andExpect(status().isBadRequest());
     }
+    @Test
+    void savedJobsAndApplicationsAreIsolatedBetweenAccounts() throws Exception {
+        String firstToken = register("owner@example.com");
+        String secondToken = register("visitor@example.com");
+        String jobJson = """
+                {"id":901,"title":"Java Engineer","company":"Example","companyType":"Product",
+                 "location":"Chennai","workMode":"Hybrid","minExperience":2,"maxExperience":5,
+                 "salary":"Not specified","jobType":"Full-time","postedDate":"Today",
+                 "skills":["Java","Spring Boot"],"domain":"IT","applyUrl":"https://example.com/jobs"}
+                """;
+        mvc.perform(post("/api/saved-jobs").header("Authorization", "Bearer " + firstToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(jobJson))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/saved-jobs").header("Authorization", "Bearer " + firstToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(901));
+        mvc.perform(get("/api/saved-jobs").header("Authorization", "Bearer " + secondToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+
+        String applicationJson = """
+                {"job":{"id":902,"title":"Java Engineer","company":"Example","companyType":"Product",
+                 "location":"Chennai","workMode":"Hybrid","minExperience":2,"maxExperience":5,
+                 "salary":"Not specified","jobType":"Full-time","postedDate":"Today",
+                 "skills":["Java"],"domain":"IT","applyUrl":"https://example.com/jobs"},
+                 "status":"Applied","appliedDate":"2026-12-16","notes":"Submitted online"}
+                """;
+        MvcResult created = mvc.perform(post("/api/applications")
+                        .header("Authorization", "Bearer " + firstToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(applicationJson))
+                .andExpect(status().isOk()).andReturn();
+        long applicationId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(created.getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(patch("/api/applications/" + applicationId)
+                        .header("Authorization", "Bearer " + secondToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"Offer\",\"notes\":\"unauthorized update\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/applications").header("Authorization", "Bearer " + firstToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].status").value("Applied"));
+        mvc.perform(get("/api/applications").header("Authorization", "Bearer " + secondToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    void loginIssuesTokenAndRejectsIncorrectPassword() throws Exception {
+        register("login@example.com");
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"login@example.com\",\"password\":\"StrongPass123\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.token").isNotEmpty());
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"login@example.com\",\"password\":\"WrongPass123\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Email or password is incorrect."));
+    }
+
 }
