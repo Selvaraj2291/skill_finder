@@ -68,8 +68,22 @@ jobs:
         run: mvn --batch-mode --no-transfer-progress verify
 
   container:
-    name: Production Docker image
+    name: Production Docker image and PostgreSQL smoke test
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: skillfinder
+          POSTGRES_USER: skillfinder
+          POSTGRES_PASSWORD: ci_skillfinder_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U skillfinder -d skillfinder"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     steps:
       - name: Download repository source archive
         env:
@@ -86,3 +100,28 @@ jobs:
           test -f RAILWAY_DEPLOYMENT.md
       - name: Build production container
         run: docker build --pull -t skill-finder:ci .
+
+      - name: Start container against PostgreSQL and verify health
+        run: |
+          set -euo pipefail
+          docker run --detach --name skillfinder-ci --network host \
+            -e SPRING_PROFILES_ACTIVE=postgres \
+            -e PORT=8080 \
+            -e PGHOST=127.0.0.1 \
+            -e PGPORT=5432 \
+            -e PGDATABASE=skillfinder \
+            -e PGUSER=skillfinder \
+            -e PGPASSWORD=ci_skillfinder_password \
+            -e JWT_SECRET=ci-only-secret-key-long-enough-for-hmac-sha256 \
+            -e CORS_ALLOWED_ORIGINS=http://localhost:8080 \
+            skill-finder:ci
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8080/api/health; then
+              echo "Application health check passed."
+              curl --fail --silent http://127.0.0.1:8080/ | grep -q 'id="root"'
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs skillfinder-ci
+          exit 1
