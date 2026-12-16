@@ -82,7 +82,7 @@ export default function App(){
   const filtered=allJobs.filter(j=>{
    const min=Number(j.minExperience)||0,max=Number(j.maxExperience)||0;
    const knownExperience=min>0||max>0;
-   const expOk=experienceFilter==="All"||(experienceFilter==="unknown"?!knownExperience:experienceFilter==="0-2"?knownExperience&&max>0&&min<=2:experienceFilter==="2-5"?knownExperience&&max>=2&&min<=5:knownExperience&&(min>=5||max>=5));
+   const expOk=experienceFilter==="All"||(experienceFilter==="unknown"?!knownExperience:experienceFilter==="0-2"?knownExperience&&max>0&&min<=2:experienceFilter==="2-5"?knownExperience&&(max===0||max>=2)&&min<=5:knownExperience&&(min>=5||max>=5));
    const scoreOk=Number(minScore)===0||(j.score!==null&&j.score>=Number(minScore));
    const location=(j.location||"").toLowerCase();
    const countryOk=locationFilter==="All"||(locationFilter==="India"?/india|bengaluru|bangalore|hyderabad|chennai|pune|mumbai|gurugram|gurgaon|noida|new delhi|kolkata|kochi|cochin|coimbatore|ahmedabad|jaipur|indore|thiruvananthapuram/i.test(location):location.includes(locationFilter.toLowerCase()));
