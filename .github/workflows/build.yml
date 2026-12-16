@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   frontend:
@@ -14,14 +18,28 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      # Avoid git checkout: this repository currently advertises SHA-256 object IDs,
+      # but the hosted checkout client negotiates SHA-1.
+      - name: Download repository source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output /tmp/skill-finder-source.tar.gz
+          tar -xzf /tmp/skill-finder-source.tar.gz --strip-components=1 -C "${GITHUB_WORKSPACE}"
+          test -f frontend/package.json
+          test -f frontend/src/main.jsx
+      - uses: actions/setup-node@v5
         with:
-          ref: main
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - run: npm install
-      - run: npm run build
+          node-version: 22
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build React application
+        run: npm run build
 
   backend:
     name: Spring Boot tests
@@ -30,12 +48,24 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-      - uses: actions/setup-java@v4
+      - name: Download repository source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output /tmp/skill-finder-source.tar.gz
+          tar -xzf /tmp/skill-finder-source.tar.gz --strip-components=1 -C "${GITHUB_WORKSPACE}"
+          test -f backend/pom.xml
+          test -f backend/src/main/java/com/skillfinder/SkillFinderApplication.java
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - run: mvn -B test
+          cache-dependency-path: backend/pom.xml
+      - name: Build and test Spring Boot backend
+        run: mvn --batch-mode --no-transfer-progress verify
