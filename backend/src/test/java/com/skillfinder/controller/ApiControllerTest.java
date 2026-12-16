@@ -18,4 +18,13 @@ mvc.perform(multipart("/api/resumes/upload").file(f).principal(()->"test@example
 .andExpect(jsonPath("$.error").value("The uploaded resume could not be read or stored. Please upload a valid PDF or DOCX file."));
 }
 
+@Test void unifiedSearchCombinesEmployerAndJoobleResults()throws Exception{
+Job job=new Job(2L,"Java Developer","Jooble Co","Aggregated listing","Chennai, India","Hybrid",2,5,"Not disclosed","Full-time","2026-12-16",List.of("Java"),"Jooble · employer","https://jobs.example.com/1");
+when(jobs.search(null,null,null,null,null)).thenReturn(List.of());
+when(jooble.search("Java","India",1)).thenReturn(List.of(job));
+mvc.perform(get("/api/jobs/search").param("q","Java").param("location","India").principal(()->"test@example.com"))
+.andExpect(status().isOk()).andExpect(jsonPath("$[0].title").value("Java Developer"));
+verify(jooble).search("Java","India",1);
+}
+
 }
