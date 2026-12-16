@@ -3,7 +3,7 @@ import com.skillfinder.model.Job;import com.skillfinder.model.ResumeProfile;impo
 import static org.mockito.Mockito.*;import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 @WebMvcTest(ApiController.class) @AutoConfigureMockMvc(addFilters=false) @WithMockUser(username="test@example.com")
 class ApiControllerTest {
-@Autowired MockMvc mvc;@MockitoBean ResumeParserService parser;@MockitoBean JobService jobs;@MockitoBean MatchingService matching;@MockitoBean UserDataService data;@MockitoBean ResumeDocumentService resumeDocuments;@MockitoBean JwtService jwtService;@MockitoBean UserDetailsService userDetailsService;
+@Autowired MockMvc mvc;@MockitoBean ResumeParserService parser;@MockitoBean JobService jobs;@MockitoBean MatchingService matching;@MockitoBean UserDataService data;@MockitoBean ResumeDocumentService resumeDocuments;@MockitoBean com.skillfinder.service.JoobleJobSearchService jooble;@MockitoBean JwtService jwtService;@MockitoBean UserDetailsService userDetailsService;
 private ResumeProfile profile(){return new ResumeProfile("Test Candidate","test@example.com","9876543210","Java developer",2,List.of("Java"),List.of(),List.of(),List.of("Java Developer"),List.of("IT"),List.of(),List.of(),List.of(),List.of(),List.of("Java Developer"),"Early career");}
 @Test void getJobsReturnsList()throws Exception{Job job=new Job(1L,"Java Developer","Example Co","Product","Chennai","Hybrid",2,5,"Not specified","Full-time","Today",List.of("Java"),"IT","https://example.com");when(jobs.search(null,null,null,null,null)).thenReturn(List.of(job));mvc.perform(get("/api/jobs")).andExpect(status().isOk()).andExpect(jsonPath("$[0].title").value("Java Developer"));}
 @Test void parseTextSavesProfileForAuthenticatedUser()throws Exception{when(parser.parse("Java developer with 2 years experience")).thenReturn(profile());when(data.saveProfile("test@example.com",profile())).thenReturn(profile());mvc.perform(post("/api/resumes/parse-text").principal(()->"test@example.com").contentType(MediaType.APPLICATION_JSON).content("{\"text\":\"Java developer with 2 years experience\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Test Candidate"));verify(data).saveProfile("test@example.com",profile());}
@@ -16,6 +16,15 @@ when(parser.extractText(any())).thenThrow(new java.io.IOException("invalid PDF")
 mvc.perform(multipart("/api/resumes/upload").file(f).principal(()->"test@example.com"))
 .andExpect(status().isBadRequest())
 .andExpect(jsonPath("$.error").value("The uploaded resume could not be read or stored. Please upload a valid PDF or DOCX file."));
+}
+
+@Test void unifiedSearchCombinesEmployerAndJoobleResults()throws Exception{
+Job job=new Job(2L,"Java Developer","Jooble Co","Aggregated listing","Chennai, India","Hybrid",2,5,"Not disclosed","Full-time","2026-12-16",List.of("Java"),"Jooble · employer","https://jobs.example.com/1");
+when(jobs.search(null,null,null,null,null)).thenReturn(List.of());
+when(jooble.search("Java","India",1)).thenReturn(List.of(job));
+mvc.perform(get("/api/jobs/search").param("q","Java").param("location","India").principal(()->"test@example.com"))
+.andExpect(status().isOk()).andExpect(jsonPath("$[0].title").value("Java Developer"));
+verify(jooble).search("Java","India",1);
 }
 
 }
