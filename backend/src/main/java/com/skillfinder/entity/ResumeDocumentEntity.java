@@ -13,7 +13,7 @@ public class ResumeDocumentEntity {
     @Column(name="content_type", nullable=false, length=100) private String contentType;
     @Column(name="file_size", nullable=false) private long fileSize;
     @Column(name="sha256", nullable=false, length=64) private String sha256;
-    @Lob @Column(name="file_data", nullable=false) private byte[] fileData;
+    @Column(name="file_data", nullable=false, columnDefinition="bytea") private byte[] fileData;
     @Column(name="uploaded_at", nullable=false) private Instant uploadedAt=Instant.now();
     protected ResumeDocumentEntity() {}
     public ResumeDocumentEntity(AppUser user,String originalFilename,String contentType,byte[] fileData,String sha256) {
