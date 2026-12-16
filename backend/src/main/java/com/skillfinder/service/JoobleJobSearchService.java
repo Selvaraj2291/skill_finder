@@ -1,7 +1,6 @@
 package com.skillfinder.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.skillfinder.model.Job;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
@@ -19,7 +18,6 @@ import java.util.*;
 @Service
 public class JoobleJobSearchService {
     private final RestClient http=RestClient.builder().build();
-    private final ObjectMapper mapper=new ObjectMapper();
     private final String apiKey;
     private final String endpoint;
 
@@ -39,7 +37,6 @@ public class JoobleJobSearchService {
         String cacheKey=(keywords+"|"+location+"|"+page).toLowerCase(Locale.ROOT);
         Cached cached=cache.get(cacheKey);
         if(cached!=null&&cached.expiresAt()>System.currentTimeMillis())return cached.jobs();
-        if(!isConfigured()||keywords==null||keywords.isBlank())return List.of();
         if(!isConfigured()||keywords==null||keywords.isBlank())return List.of();
         Map<String,Object> request=new LinkedHashMap<>();
         request.put("keywords",keywords.trim());
