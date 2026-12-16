@@ -43,13 +43,18 @@ public class ExternalJobFeedService {
             try {
                 JsonNode root=http.get().uri("https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true",board)
                     .retrieve().body(JsonNode.class);
+                String company=displayName(board);
+                try {
+                    JsonNode boardInfo=http.get().uri("https://boards-api.greenhouse.io/v1/boards/{board}",board)
+                        .retrieve().body(JsonNode.class);
+                    if(boardInfo!=null&&!text(boardInfo,"name").isBlank())company=text(boardInfo,"name");
+                } catch(Exception ignored) { }
                 JsonNode items=root==null?null:root.path("jobs");
                 if(items!=null&&items.isArray())for(JsonNode item:items) {
                     String title=text(item,"title"),url=text(item,"absolute_url");
                     if(title.isBlank()||!validJobUrl(url))continue;
                     String location=item.path("location").path("name").asText("Not specified");
-                    List<String> skills=List.of();
-                    String company=board;
+                    List<String> skills=extractSkills(text(item,"content"));
                     long id=stableId("greenhouse:"+board+":"+item.path("id").asText());
                     unique.put(id,new Job(id,title,company,"Verified live listing",location,"Not specified",0,0,
                         "Not disclosed","Full-time",posted(item.path("updated_at").asText()),skills,"Not specified",url));
@@ -66,8 +71,10 @@ public class ExternalJobFeedService {
                     String location=item.path("categories").path("location").asText("Not specified");
                     String mode=item.path("workplaceType").asText("Not specified");
                     long id=stableId("lever:"+site+":"+text(item,"id"));
-                    unique.put(id,new Job(id,title,site,"Verified live listing",location,mode,0,0,
-                        "Not disclosed","Full-time",posted(item.path("createdAt").asText()),List.of(),"Not specified",url));
+                    String description=text(item,"descriptionPlain")+" "+text(item,"additional");
+                    List<String> skills=extractSkills(description);
+                    unique.put(id,new Job(id,title,displayName(site),"Verified live listing",location,mode,0,0,
+                        "Not disclosed","Full-time",posted(item.path("createdAt").asText()),skills,"Software Engineering",url));
                 }
             } catch(Exception ignored) { /* feed failures are isolated */ }
         }
@@ -76,6 +83,20 @@ public class ExternalJobFeedService {
 
     public List<Job> getJobs(){return cache.get();}
     private String text(JsonNode n,String field){return n.path(field).asText("");}
+    private String displayName(String slug) {
+        return Arrays.stream(slug.replace('_',' ').replace('-',' ').split("\\s+"))
+            .filter(part->!part.isBlank())
+            .map(part->part.substring(0,1).toUpperCase(Locale.ROOT)+part.substring(1))
+            .collect(java.util.stream.Collectors.joining(" "));
+    }
+    private List<String> extractSkills(String description) {
+        String value=description==null?"":description.toLowerCase(Locale.ROOT);
+        List<String> known=List.of("Java","Spring Boot","Spring","Spring MVC","Hibernate","JPA","SQL",
+            "PostgreSQL","MySQL","Oracle","REST API","Microservices","JUnit","Mockito","Git","Maven",
+            "Jenkins","React","JavaScript","TypeScript","Node.js","HTML","CSS","Docker","Kubernetes",
+            "AWS","Azure","GCP","Kafka","Python","C++","C#","Go","Linux","Redis","MongoDB");
+        return known.stream().filter(skill->value.contains(skill.toLowerCase(Locale.ROOT))).toList();
+    }
     private boolean validJobUrl(String value){return value!=null&&value.matches("https://[^\\s]+");}
     private long stableId(String key){
         try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));long value=0;for(int i=0;i<8;i++)value=(value<<8)|(hash[i]&255L);return value&Long.MAX_VALUE;}
