@@ -13,7 +13,11 @@ import java.util.regex.*;
 @Service
 public class ResumeParserService {
     public String extractText(MultipartFile file) throws Exception {
-        String filename = Optional.ofNullable(file.getOriginalFilename()).orElse("").toLowerCase(Locale.ROOT);
+        return extractText(file.getBytes(), file.getOriginalFilename());
+    }
+
+    public String extractText(byte[] bytes, String originalFilename) throws Exception {
+        String filename = Optional.ofNullable(originalFilename).orElse("").toLowerCase(Locale.ROOT);
         if (filename.endsWith(".pdf")) {
             try (var pdf = Loader.loadPDF(file.getBytes())) {
                 return new PDFTextStripper().getText(pdf);

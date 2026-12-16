@@ -14,11 +14,16 @@ try{ResumeProfile profile=data.saveProfile(principal.getName(),parser.parse(pars
 
 @GetMapping("/resumes")
 public Map<String,Object> resumeMetadata(Principal p){return resumeDocuments.metadata(p.getName());}
-@GetMapping(value="/resumes/file",produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)
-public org.springframework.http.ResponseEntity<byte[]> downloadResume(Principal p){
+@GetMapping(value="/resumes/file")
+public org.springframework.http.ResponseEntity<byte[]> downloadResume(@RequestParam(defaultValue="false") boolean inline,Principal p){
 var document=resumeDocuments.get(p.getName());
-var disposition=org.springframework.http.ContentDisposition.attachment().filename(document.getOriginalFilename(),java.nio.charset.StandardCharsets.UTF_8).build();
+var disposition=(inline?org.springframework.http.ContentDisposition.inline():org.springframework.http.ContentDisposition.attachment()).filename(document.getOriginalFilename(),java.nio.charset.StandardCharsets.UTF_8).build();
 return org.springframework.http.ResponseEntity.ok().header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,disposition.toString()).contentType(org.springframework.http.MediaType.parseMediaType(document.getContentType())).body(document.getFileData());
+}
+@GetMapping(value="/resumes/preview",produces=MediaType.TEXT_PLAIN_VALUE)
+public String previewResume(Principal p)throws Exception{
+var document=resumeDocuments.get(p.getName());
+return parser.extractText(document.getFileData(),document.getOriginalFilename());
 }
 @DeleteMapping("/resumes")
 public Map<String,String> deleteResume(Principal p){resumeDocuments.delete(p.getName());return Map.of("message","Uploaded resume deleted.");}
