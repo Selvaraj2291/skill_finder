@@ -31,7 +31,7 @@ export default function App(){
  const [dark,setDark]=useState(false);
  const [token,setToken]=useState(()=>localStorage.getItem("sf-token")||"");
  const [authMode,setAuthMode]=useState("login");
- const [authEmail,setAuthEmail]=useState("");
+ const [authEmail,setAuthEmail]=useState(()=>localStorage.getItem("sf-email")||"");
  const [authPassword,setAuthPassword]=useState("");
  const [authBusy,setAuthBusy]=useState(false);
  const [apiJobs,setApiJobs]=useState(null);
@@ -48,8 +48,8 @@ export default function App(){
   ]).finally(()=>{if(active)setLoadingData(false);});
   return()=>{active=false;};
  },[token]);
- const submitAuth=async e=>{e.preventDefault();setAuthBusy(true);setNotice("");try{const result=await apiRequest("/auth/"+authMode,null,{method:"POST",body:JSON.stringify({email:authEmail,password:authPassword})});localStorage.setItem("sf-token",result.token);setToken(result.token);setNotice(authMode==="register"?"Account created successfully.":"Welcome back.");}catch(error){setNotice(error.message);}finally{setAuthBusy(false);}};
- const logout=()=>{localStorage.removeItem("sf-token");setToken("");setApiJobs(null);setNotice("You have been signed out.");};
+ const submitAuth=async e=>{e.preventDefault();setAuthBusy(true);setNotice("");try{const result=await apiRequest("/auth/"+authMode,null,{method:"POST",body:JSON.stringify({email:authEmail,password:authPassword})});localStorage.setItem("sf-token",result.token);localStorage.setItem("sf-email",result.email);setAuthEmail(result.email);setToken(result.token);setNotice(authMode==="register"?"Account created successfully.":"Welcome back.");}catch(error){setNotice(error.message);}finally{setAuthBusy(false);}};
+ const logout=()=>{localStorage.removeItem("sf-token");localStorage.removeItem("sf-email");setToken("");setAuthEmail("");setApiJobs(null);setNotice("You have been signed out.");};
 
  const score=(job)=>{const matches=job.skills.filter(s=>profile.skills.some(p=>p.toLowerCase()===s.toLowerCase()||p.toLowerCase().includes(s.toLowerCase())));return {score:Math.min(99,Math.round(matches.length/job.skills.length*60)+ (Number(profile.experience)>=2?25:15)+15),matches,missing:job.skills.filter(s=>!matches.includes(s))}};
  const jobs=useMemo(()=>(apiJobs||initialJobs).filter(j=>(mode==="All"||j.mode===mode)&&(!query||[j.title,j.company,j.location,...j.skills].join(" ").toLowerCase().includes(query.toLowerCase()))).map(j=>({...j,...score(j)})).sort((a,b)=>b.score-a.score),[apiJobs,query,mode,profile]);
