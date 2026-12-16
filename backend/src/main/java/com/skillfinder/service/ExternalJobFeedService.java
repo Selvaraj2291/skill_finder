@@ -27,7 +27,6 @@ public class ExternalJobFeedService {
         @Value("${app.jobs.greenhouse-boards:}") String greenhouse,
         @Value("${app.jobs.lever-sites:}") String lever) {
         greenhouseBoards=parseSlugs(greenhouse);leverSites=parseSlugs(lever);
-        refresh();
     }
 
     private List<String> parseSlugs(String value) {
