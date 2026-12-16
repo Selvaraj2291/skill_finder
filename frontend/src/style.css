@@ -36,3 +36,9 @@
 .location-button{border:1px solid #dce5dc;border-radius:9px;background:#edf5e8;color:#355b3c;padding:10px 11px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
 .location-button:disabled{opacity:.6;cursor:wait}.side-note{font-size:11px;line-height:1.5;color:#a8b9b0}
 @media(max-width:620px){.advanced-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}.advanced-filters select,.country-filter{width:100%;min-width:0}.country-filter{grid-column:1/-1}.country-filter select{min-width:0}.location-button{font-size:11px;padding:9px 8px}.advanced-filters .filter-reset{grid-column:1/-1}}
+
+/* Employer career portal directory */
+.portal-directory{margin-top:28px}.portal-directory .results-head{align-items:center;flex-wrap:wrap}.portal-search{width:min(340px,100%);border:1px solid #dce5dc;border-radius:10px;padding:12px 14px;background:#fff;font:inherit;font-size:13px}.portal-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.portal-card{display:flex;justify-content:space-between;align-items:center;gap:10px;min-width:0;background:#fff;border:1px solid #e3eae3;border-radius:12px;padding:13px}.portal-card>div{display:grid;gap:4px;min-width:0}.portal-card b{font-size:13px;overflow-wrap:anywhere}.portal-card span{font-size:10px;color:#7b8981}.portal-card a{font-size:11px;font-weight:750;color:#376d35;text-decoration:none;white-space:nowrap}.selected-employer{display:flex;justify-content:space-between;align-items:center;gap:14px}.selected-employer h3{margin:0 0 5px}.selected-employer p{margin:0}
+.dark .portal-card,.dark .portal-search{background:#1b2b24;border-color:#304338;color:#e6eee8}.dark .portal-card span{color:#a7b6ac}
+@media(max-width:850px){.portal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.portal-grid{grid-template-columns:1fr}.portal-card{padding:12px}.selected-employer{align-items:flex-start;flex-direction:column}.portal-search{width:100%}}
