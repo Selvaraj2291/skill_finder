@@ -54,9 +54,12 @@ public class ExternalJobFeedService {
                     String title=text(item,"title"),url=text(item,"absolute_url");
                     if(title.isBlank()||!validJobUrl(url))continue;
                     String location=item.path("location").path("name").asText("Not specified");
-                    List<String> skills=extractSkills(text(item,"content"));
+                    String description=text(item,"content");
+                    List<String> skills=extractSkills(description);
+                    double[] experience=extractExperience(description);
+                    String mode=extractWorkMode(description);
                     long id=stableId("greenhouse:"+board+":"+item.path("id").asText());
-                    unique.put(id,new Job(id,title,company,"Verified live listing",location,"Not specified",0,0,
+                    unique.put(id,new Job(id,title,company,"Verified live listing",location,mode,experience[0],experience[1],
                         "Not disclosed","Full-time",posted(item.path("updated_at").asText()),skills,"Not specified",url));
                 }
             } catch(Exception ignored) { /* one unavailable board must not break discovery */ }
@@ -73,7 +76,9 @@ public class ExternalJobFeedService {
                     long id=stableId("lever:"+site+":"+text(item,"id"));
                     String description=text(item,"descriptionPlain")+" "+text(item,"additional");
                     List<String> skills=extractSkills(description);
-                    unique.put(id,new Job(id,title,displayName(site),"Verified live listing",location,mode,0,0,
+                    double[] experience=extractExperience(description);
+                    if(mode.isBlank()||mode.equalsIgnoreCase("Not specified"))mode=extractWorkMode(description);
+                    unique.put(id,new Job(id,title,displayName(site),"Verified live listing",location,mode,experience[0],experience[1],
                         "Not disclosed","Full-time",posted(item.path("createdAt").asText()),skills,"Software Engineering",url));
                 }
             } catch(Exception ignored) { /* feed failures are isolated */ }
@@ -96,6 +101,23 @@ public class ExternalJobFeedService {
             "Jenkins","React","JavaScript","TypeScript","Node.js","HTML","CSS","Docker","Kubernetes",
             "AWS","Azure","GCP","Kafka","Python","C++","C#","Go","Linux","Redis","MongoDB");
         return known.stream().filter(skill->value.contains(skill.toLowerCase(Locale.ROOT))).toList();
+    }
+    private double[] extractExperience(String description) {
+        String value=description==null?"":description.toLowerCase(Locale.ROOT);
+        java.util.regex.Matcher range=java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:-|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)\\s*(?:of)?\\s*(?:experience|exp)").matcher(value);
+        if(range.find())return new double[]{Double.parseDouble(range.group(1)),Double.parseDouble(range.group(2))};
+        java.util.regex.Matcher min=java.util.regex.Pattern.compile("(?:minimum|min\\.?|at least)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)").matcher(value);
+        if(min.find()){double n=Double.parseDouble(min.group(1));return new double[]{n,Math.max(n,15)};}
+        java.util.regex.Matcher simple=java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\+?\\s*(?:years?|yrs?)\\s*(?:of)?\\s*(?:relevant )?(?:experience|exp)").matcher(value);
+        if(simple.find()){double n=Double.parseDouble(simple.group(1));return new double[]{n,Math.max(n,15)};}
+        return new double[]{0,0};
+    }
+    private String extractWorkMode(String description) {
+        String value=description==null?"":description.toLowerCase(Locale.ROOT);
+        if(value.contains("fully remote")||value.contains("work from anywhere")||value.contains("remote work"))return "Remote";
+        if(value.contains("hybrid"))return "Hybrid";
+        if(value.contains("on-site")||value.contains("onsite")||value.contains("in office"))return "Onsite";
+        return "Not specified";
     }
     private boolean validJobUrl(String value){return value!=null&&value.matches("https://[^\\s]+");}
     private long stableId(String key){
