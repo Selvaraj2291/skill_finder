@@ -66,3 +66,23 @@ jobs:
       - name: Build and test Spring Boot backend
         working-directory: backend
         run: mvn --batch-mode --no-transfer-progress verify
+
+  container:
+    name: Production Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download repository source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output /tmp/skill-finder-source.tar.gz
+          tar -xzf /tmp/skill-finder-source.tar.gz --strip-components=1 -C "${GITHUB_WORKSPACE}"
+          test -f Dockerfile
+          test -f RAILWAY_DEPLOYMENT.md
+      - name: Build production container
+        run: docker build --pull -t skill-finder:ci .
