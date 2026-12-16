@@ -42,3 +42,5 @@
 .dark .portal-card,.dark .portal-search{background:#1b2b24;border-color:#304338;color:#e6eee8}.dark .portal-card span{color:#a7b6ac}
 @media(max-width:850px){.portal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.portal-grid{grid-template-columns:1fr}.portal-card{padding:12px}.selected-employer{align-items:flex-start;flex-direction:column}.portal-search{width:100%}}
+
+.search-hint{font-size:11px;color:#839087;margin:7px 3px 0}.clear-search{margin-top:7px;border:0;background:transparent;color:#477b4a;font-size:12px;font-weight:700;padding:5px}.suggestions button span{display:block}.suggestions button b{display:block}.search-wrap{position:relative;z-index:5}.suggestions{z-index:30}
