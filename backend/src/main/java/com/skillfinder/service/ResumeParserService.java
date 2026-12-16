@@ -13,7 +13,7 @@ import java.util.regex.*;
 @Service
 public class ResumeParserService {
     public String extractText(MultipartFile file) throws Exception {
-        return extractText(bytes, file.getOriginalFilename());
+        return extractText(file.getBytes(), file.getOriginalFilename());
     }
 
     public String extractText(byte[] bytes, String originalFilename) throws Exception {
