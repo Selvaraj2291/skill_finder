@@ -32,7 +32,14 @@ public class JoobleJobSearchService {
 
     public boolean isConfigured(){return !apiKey.isBlank();}
 
+    private record Cached(List<Job> jobs,long expiresAt) {}
+    private final java.util.concurrent.ConcurrentMap<String,Cached> cache=new java.util.concurrent.ConcurrentHashMap<>();
+
     public List<Job> search(String keywords,String location,int page) {
+        String cacheKey=(keywords+"|"+location+"|"+page).toLowerCase(Locale.ROOT);
+        Cached cached=cache.get(cacheKey);
+        if(cached!=null&&cached.expiresAt()>System.currentTimeMillis())return cached.jobs();
+        if(!isConfigured()||keywords==null||keywords.isBlank())return List.of();
         if(!isConfigured()||keywords==null||keywords.isBlank())return List.of();
         Map<String,Object> request=new LinkedHashMap<>();
         request.put("keywords",keywords.trim());
@@ -64,7 +71,7 @@ public class JoobleJobSearchService {
                     mode(description),exp[0],exp[1],text(item,"salary").isBlank()?"Not disclosed":text(item,"salary"),
                     text(item,"type").isBlank()?"Not specified":text(item,"type"),posted,skills,domain,link));
             }
-            return jobs;
+            List<Job> result=List.copyOf(jobs);cache.put(cacheKey,new Cached(result,System.currentTimeMillis()+15*60*1000));return result;
         } catch(Exception ex) {
             // An unavailable third-party API must not take down the core job search.
             return List.of();
