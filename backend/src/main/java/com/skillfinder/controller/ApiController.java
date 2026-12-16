@@ -9,7 +9,7 @@ public ResumeProfile upload(@RequestPart("file") MultipartFile file,Principal pr
 if(file.isEmpty()||file.getSize()>5*1024*1024)throw new IllegalArgumentException("File is empty or exceeds 5 MB.");
 String name=Optional.ofNullable(file.getOriginalFilename()).orElse("").toLowerCase(Locale.ROOT);
 if(!name.endsWith(".pdf")&&!name.endsWith(".docx"))throw new IllegalArgumentException("Upload a PDF or DOCX file.");
-return data.saveProfile(principal.getName(),parser.parse(parser.extractText(file)));
+try{return data.saveProfile(principal.getName(),parser.parse(parser.extractText(file)));}catch(IllegalArgumentException e){throw e;}catch(Exception e){throw new IllegalArgumentException("The uploaded resume could not be read. Please upload a valid PDF or DOCX file.");}
 }
 @PostMapping("/resumes/parse-text") public ResumeProfile parseText(@RequestBody Map<String,String> body,Principal principal){
 String text=body==null?"":body.getOrDefault("text","");if(text.isBlank())throw new IllegalArgumentException("Resume text cannot be empty.");
