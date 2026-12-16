@@ -2,15 +2,26 @@ package com.skillfinder.controller;
 import com.skillfinder.dto.*;import com.skillfinder.model.*;import com.skillfinder.service.*;import jakarta.validation.Valid;import org.springframework.http.MediaType;import org.springframework.web.bind.annotation.*;import org.springframework.web.multipart.MultipartFile;import java.security.Principal;import java.util.*;
 @RestController @RequestMapping("/api")
 public class ApiController {
-private final ResumeParserService parser;private final JobService jobs;private final MatchingService matching;private final UserDataService data;
-public ApiController(ResumeParserService p,JobService j,MatchingService m,UserDataService d){parser=p;jobs=j;matching=m;data=d;}
+private final ResumeParserService parser;private final JobService jobs;private final MatchingService matching;private final UserDataService data;private final ResumeDocumentService resumeDocuments;
+public ApiController(ResumeParserService p,JobService j,MatchingService m,UserDataService d,ResumeDocumentService rd){parser=p;jobs=j;matching=m;data=d;resumeDocuments=rd;}
 @PostMapping(value="/resumes/upload",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
 public ResumeProfile upload(@RequestPart("file") MultipartFile file,Principal principal)throws Exception{
 if(file.isEmpty()||file.getSize()>5*1024*1024)throw new IllegalArgumentException("File is empty or exceeds 5 MB.");
 String name=Optional.ofNullable(file.getOriginalFilename()).orElse("").toLowerCase(Locale.ROOT);
 if(!name.endsWith(".pdf")&&!name.endsWith(".docx"))throw new IllegalArgumentException("Upload a PDF or DOCX file.");
-try{return data.saveProfile(principal.getName(),parser.parse(parser.extractText(file)));}catch(IllegalArgumentException e){throw e;}catch(Exception e){throw new IllegalArgumentException("The uploaded resume could not be read. Please upload a valid PDF or DOCX file.");}
+try{ResumeProfile profile=data.saveProfile(principal.getName(),parser.parse(parser.extractText(file)));String contentType=name.endsWith(".pdf")?"application/pdf":"application/vnd.openxmlformats-officedocument.wordprocessingml.document";resumeDocuments.save(principal.getName(),file.getOriginalFilename(),contentType,file.getBytes());return profile;}catch(IllegalArgumentException e){throw e;}catch(Exception e){throw new IllegalArgumentException("The uploaded resume could not be read or stored. Please upload a valid PDF or DOCX file.");}
 }
+
+@GetMapping("/resumes")
+public Map<String,Object> resumeMetadata(Principal p){return resumeDocuments.metadata(p.getName());}
+@GetMapping(value="/resumes/file",produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)
+public org.springframework.http.ResponseEntity<byte[]> downloadResume(Principal p){
+var document=resumeDocuments.get(p.getName());
+var disposition=org.springframework.http.ContentDisposition.attachment().filename(document.getOriginalFilename(),java.nio.charset.StandardCharsets.UTF_8).build();
+return org.springframework.http.ResponseEntity.ok().header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,disposition.toString()).contentType(org.springframework.http.MediaType.parseMediaType(document.getContentType())).body(document.getFileData());
+}
+@DeleteMapping("/resumes")
+public Map<String,String> deleteResume(Principal p){resumeDocuments.delete(p.getName());return Map.of("message","Uploaded resume deleted.");}
 @PostMapping("/resumes/parse-text") public ResumeProfile parseText(@RequestBody Map<String,String> body,Principal principal){
 String text=body==null?"":body.getOrDefault("text","");if(text.isBlank())throw new IllegalArgumentException("Resume text cannot be empty.");
 return data.saveProfile(principal.getName(),parser.parse(text));
