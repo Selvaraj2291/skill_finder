@@ -72,14 +72,11 @@ class MatchingServiceTest {
     }
 
     @Test
-    void matchHandlesJobWithNoRequiredSkills() {
+    void matchDoesNotScoreJobWhenEmployerPublishesNoRequiredSkills() {
         Job job = job(1L, "Java Developer", 0, List.of());
 
         List<JobMatch> results = matching.match(profile(1, List.of("Java")), List.of(job), 0);
 
-        assertEquals(1, results.size());
-        assertTrue(results.get(0).matchedSkills().isEmpty());
-        assertTrue(results.get(0).missingSkills().isEmpty());
-        assertTrue(results.get(0).reason().contains("0 of 0"));
+        assertTrue(results.isEmpty(), "A score must not be invented without published skills to compare.");
     }
 }
