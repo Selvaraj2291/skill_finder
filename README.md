@@ -60,7 +60,7 @@ Set `SPRING_PROFILES_ACTIVE=postgres` and configure these server environment var
 
 Do not use the local development JWT secret in production. The PostgreSQL profile disables the H2 console. Database schema auto-update is currently enabled for the MVP; before production launch, replace it with reviewed Flyway/Liquibase migrations and set Hibernate DDL mode to validate.
 
-## Current MVP capabilities and limitations
+## Docker and Railway deployment\n\nThe root `Dockerfile` builds the React frontend and Java 21 backend into one Spring Boot service. The backend serves the React files and API from the same HTTPS origin. See [RAILWAY_DEPLOYMENT.md](RAILWAY_DEPLOYMENT.md) for Railway service setup and environment variables. For local container development, `docker compose up --build` starts the frontend, backend and PostgreSQL services at `http://localhost:8081`.\n\n## Current MVP capabilities and limitations
 - Candidate resume upload (PDF/DOCX) or pasted resume text.
 - Basic candidate profile extraction and editable profile fields.
 - Job discovery with illustrative sample listings, filters and explainable match scores.
@@ -73,7 +73,7 @@ Do not use the local development JWT secret in production. The PostgreSQL profil
 
 ## Production checklist
 1. Configure PostgreSQL, strong JWT secret and exact CORS origin in the hosting provider.
-2. Add Flyway/Liquibase migrations and database backup/restore.
+2. Configure automated PostgreSQL backups and test restore procedures.
 3. Add rate limiting, email verification, password reset and token revocation/refresh strategy.
 4. Add secure resume storage, retention policy, export and account deletion.
 5. Integrate authorized live job feeds with deduplication and expiry.
