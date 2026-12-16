@@ -13,18 +13,18 @@ import java.util.regex.*;
 @Service
 public class ResumeParserService {
     public String extractText(MultipartFile file) throws Exception {
-        return extractText(file.getBytes(), file.getOriginalFilename());
+        return extractText(bytes, file.getOriginalFilename());
     }
 
     public String extractText(byte[] bytes, String originalFilename) throws Exception {
         String filename = Optional.ofNullable(originalFilename).orElse("").toLowerCase(Locale.ROOT);
         if (filename.endsWith(".pdf")) {
-            try (var pdf = Loader.loadPDF(file.getBytes())) {
+            try (var pdf = Loader.loadPDF(bytes)) {
                 return new PDFTextStripper().getText(pdf);
             }
         }
         if (filename.endsWith(".docx")) {
-            try (var doc = new XWPFDocument(new ByteArrayInputStream(file.getBytes()))) {
+            try (var doc = new XWPFDocument(new ByteArrayInputStream(bytes))) {
                 StringBuilder text = new StringBuilder();
                 doc.getParagraphs().forEach(p -> text.append(p.getText()).append("\n"));
                 doc.getTables().forEach(t -> t.getRows().forEach(row ->
