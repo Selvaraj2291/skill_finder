@@ -9,7 +9,7 @@ const apiRequest=async(path,token,options={})=>{
  if(response.status===204)return null;
  return response.json();
 };
-const fromApiJob=j=>({...j,mode:j.workMode||j.mode,experience:j.experience||((j.minExperience??"")+"–"+(j.maxExperience??"")+" years"),url:j.applyUrl||j.url});
+const fromApiJob=j=>({...j,mode:j.workMode||j.mode,experience:j.experience||((Number(j.minExperience)>0||Number(j.maxExperience)>0)?(Number(j.minExperience)>0&&Number(j.maxExperience)>0?j.minExperience+"–"+j.maxExperience+" years":(j.minExperience||j.maxExperience)+"+ years"):"Experience not specified"),url:j.applyUrl||j.url,skills:j.skills||[]});
 
 export default function App(){
  const [profile,setProfile]=useState(()=>read("sf-profile",{name:"",role:"Java Software Engineer",location:"Chennai",experience:"2.5",skills:["Java","Spring Boot","Spring MVC","Hibernate","SQL","Oracle SQL","REST API","JUnit","Git","Maven","JSP"]}));
