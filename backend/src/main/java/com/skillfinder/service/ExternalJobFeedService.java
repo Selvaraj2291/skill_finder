@@ -53,7 +53,7 @@ public class ExternalJobFeedService {
                 if(items!=null&&items.isArray())for(JsonNode item:items) {
                     String title=text(item,"title"),url=text(item,"absolute_url");
                     if(title.isBlank()||!validJobUrl(url))continue;
-                    String location=item.path("location").path("name").asText("Not specified");
+                    String location=normalizeLocation(item.path("location").path("name").asText("Not specified"));
                     String description=text(item,"content");
                     List<String> skills=extractSkills(description);
                     double[] experience=extractExperience(description);
@@ -71,7 +71,7 @@ public class ExternalJobFeedService {
                 if(root!=null&&root.isArray())for(JsonNode item:root) {
                     String title=text(item,"text"),url=text(item,"hostedUrl");
                     if(title.isBlank()||!validJobUrl(url))continue;
-                    String location=item.path("categories").path("location").asText("Not specified");
+                    String location=normalizeLocation(item.path("categories").path("location").asText("Not specified"));
                     String mode=item.path("workplaceType").asText("Not specified");
                     long id=stableId("lever:"+site+":"+text(item,"id"));
                     String description=text(item,"descriptionPlain")+" "+text(item,"additional");
@@ -88,6 +88,22 @@ public class ExternalJobFeedService {
 
     public List<Job> getJobs(){return cache.get();}
     private String text(JsonNode n,String field){return n.path(field).asText("");}
+    private String normalizeLocation(String raw) {
+        String value=raw==null||raw.isBlank()?"Not specified":raw.trim();
+        if(value.equalsIgnoreCase("not specified")||value.equalsIgnoreCase("remote"))return value;
+        String lower=value.toLowerCase(Locale.ROOT);
+        if(lower.contains("india")||lower.contains("remote"))return value;
+        Map<String,String> cities=Map.ofEntries(
+            Map.entry("bangalore","Bengaluru"),Map.entry("bengaluru","Bengaluru"),
+            Map.entry("hyderabad","Hyderabad"),Map.entry("chennai","Chennai"),Map.entry("pune","Pune"),
+            Map.entry("mumbai","Mumbai"),Map.entry("gurgaon","Gurugram"),Map.entry("gurugram","Gurugram"),
+            Map.entry("noida","Noida"),Map.entry("new delhi","New Delhi"),Map.entry("delhi","New Delhi"),
+            Map.entry("kolkata","Kolkata"),Map.entry("cochin","Kochi"),Map.entry("kochi","Kochi"),
+            Map.entry("coimbatore","Coimbatore"),Map.entry("ahmedabad","Ahmedabad"),Map.entry("jaipur","Jaipur"),
+            Map.entry("indore","Indore"),Map.entry("trivandrum","Thiruvananthapuram"),Map.entry("thiruvananthapuram","Thiruvananthapuram"));
+        for(var city:cities.entrySet())if(lower.contains(city.getKey()))return value+", India";
+        return value;
+    }
     private String displayName(String slug) {
         return Arrays.stream(slug.replace('_',' ').replace('-',' ').split("\\s+"))
             .filter(part->!part.isBlank())
