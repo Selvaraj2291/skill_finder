@@ -12,6 +12,7 @@ private ResumeProfile profile(){return new ResumeProfile("Test Candidate","test@
 @Test void uploadRejectsEmptyFile()throws Exception{MockMultipartFile f=new MockMultipartFile("file","resume.pdf","application/pdf",new byte[0]);mvc.perform(multipart("/api/resumes/upload").file(f)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("File is empty or exceeds 5 MB."));}
 @Test void uploadRejectsCorruptedPdfWithReadableValidationMessage()throws Exception{
 MockMultipartFile f=new MockMultipartFile("file","resume.pdf","application/pdf","not a real pdf".getBytes());
+when(parser.extractText(any())).thenThrow(new java.io.IOException("invalid PDF"));
 mvc.perform(multipart("/api/resumes/upload").file(f).principal(()->"test@example.com"))
 .andExpect(status().isBadRequest())
 .andExpect(jsonPath("$.error").value("The uploaded resume could not be read. Please upload a valid PDF or DOCX file."));
