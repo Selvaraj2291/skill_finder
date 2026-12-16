@@ -49,7 +49,7 @@ export default function App(){
   return()=>{active=false;};
  },[token]);
  const submitAuth=async e=>{e.preventDefault();setAuthBusy(true);setNotice("");try{const result=await apiRequest("/auth/"+authMode,null,{method:"POST",body:JSON.stringify({email:authEmail,password:authPassword})});localStorage.setItem("sf-token",result.token);localStorage.setItem("sf-email",result.email);setAuthEmail(result.email);setToken(result.token);setNotice(authMode==="register"?"Account created successfully.":"Welcome back.");}catch(error){setNotice(error.message);}finally{setAuthBusy(false);}};
- const logout=()=>{localStorage.removeItem("sf-token");localStorage.removeItem("sf-email");setToken("");setAuthEmail("");setApiJobs(null);setNotice("You have been signed out.");};
+ const logout=()=>{["sf-token","sf-email","sf-profile","sf-saved","sf-tracker","sf-application-ids"].forEach(key=>localStorage.removeItem(key));setToken("");setAuthEmail("");setApiJobs(null);setSaved([]);setTracker({});setApplicationIds({});setProfile({name:"",role:"Software Engineer",location:"",experience:"0",skills:[]});setNotice("You have been signed out.");};
 
  const score=(job)=>{const matches=job.skills.filter(s=>profile.skills.some(p=>p.toLowerCase()===s.toLowerCase()||p.toLowerCase().includes(s.toLowerCase())));return {score:Math.min(99,Math.round(matches.length/job.skills.length*60)+ (Number(profile.experience)>=2?25:15)+15),matches,missing:job.skills.filter(s=>!matches.includes(s))}};
  const jobs=useMemo(()=>(apiJobs||initialJobs).filter(j=>(mode==="All"||j.mode===mode)&&(!query||[j.title,j.company,j.location,...j.skills].join(" ").toLowerCase().includes(query.toLowerCase()))).map(j=>({...j,...score(j)})).sort((a,b)=>b.score-a.score),[apiJobs,query,mode,profile]);
