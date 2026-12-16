@@ -100,13 +100,13 @@ public class ExternalJobFeedService {
             "PostgreSQL","MySQL","Oracle","REST API","Microservices","JUnit","Mockito","Git","Maven",
             "Jenkins","React","JavaScript","TypeScript","Node.js","HTML","CSS","Docker","Kubernetes",
             "AWS","Azure","GCP","Kafka","Python","C++","C#","Go","Linux","Redis","MongoDB");
-        return known.stream().filter(skill->value.contains(skill.toLowerCase(Locale.ROOT))).toList();
+        return known.stream().filter(skill->java.util.regex.Pattern.compile("(?<![a-z0-9])"+java.util.regex.Pattern.quote(skill.toLowerCase(Locale.ROOT))+"(?![a-z0-9])").matcher(value).find()).toList();
     }
     private double[] extractExperience(String description) {
         String value=description==null?"":description.toLowerCase(Locale.ROOT);
         java.util.regex.Matcher range=java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:-|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)\\s*(?:of)?\\s*(?:experience|exp)").matcher(value);
         if(range.find())return new double[]{Double.parseDouble(range.group(1)),Double.parseDouble(range.group(2))};
-        java.util.regex.Matcher min=java.util.regex.Pattern.compile("(?:minimum|min\\.?|at least)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)").matcher(value);
+        java.util.regex.Matcher min=java.util.regex.Pattern.compile("(?:minimum(?:\\s+of)?|min\\.?|at least)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)").matcher(value);
         if(min.find()){double n=Double.parseDouble(min.group(1));return new double[]{n,Math.max(n,15)};}
         java.util.regex.Matcher simple=java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\+?\\s*(?:years?|yrs?)\\s*(?:of)?\\s*(?:relevant )?(?:experience|exp)").matcher(value);
         if(simple.find()){double n=Double.parseDouble(simple.group(1));return new double[]{n,Math.max(n,15)};}
