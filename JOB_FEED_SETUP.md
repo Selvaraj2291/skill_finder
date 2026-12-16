@@ -1,36 +1,40 @@
-# Job feed setup
+# Verified employer feed registry
 
-Skill Finder supports public, employer-published Greenhouse and Lever job-board feeds. These feeds are optional and are read-only. Do not scrape pages that prohibit automated access, bypass bot controls, or collect listings from sources whose terms do not permit it.
+Last reviewed: 2026-12-16. The following public Lever board identifiers were confirmed against employer job-board pages indexed for India opportunities. A company may have no active India vacancy at any given refresh; listings are never fabricated.
+
+| Employer | Verified public board | India evidence |
+|---|---|---|
+| Drivetrain | https://jobs.lever.co/drivetrain | Existing configured board |
+| Doxel | https://jobs.lever.co/doxel | India hybrid engineering roles in Bengaluru |
+| Smarsh | https://jobs.lever.co/smarsh | Java Full Stack Developer, Bengaluru |
+| Hevo Data | https://jobs.lever.co/hevodata | Associate SDE, SDE I/II/III and platform engineering |
+| Acceldata | https://jobs.lever.co/acceldata | Software engineering, SDET and DevOps roles in India |
+| Sprinto | https://jobs.lever.co/Sprinto | Remote and Bengaluru engineering roles |
+| Sonatype | https://jobs.lever.co/sonatype | Full Stack engineering role in Hyderabad |
+| JumpCloud | https://jobs.lever.co/jumpcloud | Remote India engineering role |
+| AHEAD | https://jobs.lever.co/thinkahead | Software engineering roles in India |
+| Spreetail | https://jobs.lever.co/spreetail | Remote Software Engineer role in India |
+| Keyloop | https://jobs.lever.co/keyloop | Software engineering role in Hyderabad |
+| Cin7 | https://jobs.lever.co/cin7 | Intermediate Software Engineer, Pune |
+| Neuron7 | https://jobs.lever.co/neuron7 | Java Software Engineer, Bengaluru |
+| Onehouse | https://jobs.lever.co/Onehouse | India-remote engineering role |
 
 ## Configure sources
 
-Set the following variables on the application service:
+The app reads public, employer-published Lever and Greenhouse job-board feeds. Set `LEVER_SITES` to the comma-separated identifiers above (or a reviewed subset), and `GREENHOUSE_BOARDS` to verified Greenhouse board tokens. Do not infer tokens from company names. Use the employer's own careers page to verify any new board before adding it.
 
-- `GREENHOUSE_BOARDS`: comma-separated Greenhouse board tokens.
-- `LEVER_SITES`: comma-separated Lever site names.
-- `JOB_FEED_REFRESH_MS`: refresh interval in milliseconds (default 1,800,000 / 30 minutes).
-- `JOB_FEED_INITIAL_DELAY_MS`: first scheduled refresh delay (default 60,000 / 1 minute).
+The production feed refreshes every 30 minutes by default. A feed outage is isolated so one employer does not prevent other employers' vacancies from loading.
 
-Use the employer's official careers page to identify its ATS. For Greenhouse, the public board URL commonly has the form `https://boards.greenhouse.io/{board-token}`. For Lever, the public posting URL commonly has the form `https://jobs.lever.co/{site-name}`. Add only tokens verified from the employer's official careers page.
+## Data quality
 
-Example format (illustrative tokens only; replace with verified values):
+- Every listing must have a job-specific HTTPS application URL.
+- Location, workplace mode, experience range and skills are extracted only when published in the posting. Missing values remain undisclosed.
+- Experience parsing is heuristic; always treat "Not specified" as unknown, not zero years.
+- Skill extraction uses a known technology vocabulary and word boundaries to reduce false positives.
+- Resume match scores are shown only when the posting contains structured skills to compare. They are relevance estimates, not hiring predictions.
+- Public feeds may include non-India jobs; Skill Finder defaults its discovery view to India but users can switch to all countries.
+- Board membership does not imply endorsement by the employer. Openings can close between refreshes.
 
-```text
-GREENHOUSE_BOARDS=verified-board-one,verified-board-two
-LEVER_SITES=verified-site-one
-JOB_FEED_REFRESH_MS=1800000
-```
+## Compliance and next steps
 
-## Data quality and limitations
-
-- A feed result is a job-board posting, not an endorsement by Skill Finder.
-- The current adapter records title, source board, location, workplace type (Lever), posting date where supplied, and the job-specific application URL.
-- Salary, experience range, skills and domain are not reliably provided by these public feeds; they remain undisclosed rather than being guessed.
-- The current matching engine may have less evidence for live listings when employers do not publish structured skills. Treat scores as an initial relevance estimate, not a hiring prediction.
-- Sample listings are clearly marked as samples and must not be presented as verified live vacancies.
-- The feed cache is in memory and is refreshed on each app instance. For multiple replicas or a large feed, move ingestion to a persistent scheduled pipeline and store normalized postings in PostgreSQL.
-- Add new ATS adapters only after confirming public API availability, employer authorization and applicable terms. Never bypass CAPTCHA, login restrictions, or robots/access controls.
-
-## Recommended next production step
-
-Maintain a reviewed registry of official employer careers URLs, ATS type and verified board token. Review stale/closed listings and job-specific links regularly. Add source attribution and a last-verified timestamp before broad public launch.
+These are public employer job-board endpoints, accessed read-only. Do not bypass login walls, CAPTCHA, bot controls or terms that prohibit automated access. Review the registry regularly and remove unavailable boards. Add new ATS adapters only after confirming public API availability and applicable terms.
