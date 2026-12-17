@@ -56,7 +56,7 @@ class JobServiceTest {
     void queryFilterIsCaseInsensitiveAndWhitespaceTolerant() {
         when(feeds.getJobs()).thenReturn(List.of(
                 job(1L, "Accenture", "Chennai, India"),
-                job(2L, "Other Co", "Pune, India")
+                new Job(2L, "Data Engineer", "Other Co", "Verified live listing", "Pune, India", "Hybrid", 2, 5, "Not disclosed", "Full-time", "Recently", List.of("Python"), "IT", "https://example.com/jobs/2")
         ));
 
         assertEquals(1, jobs.search(null, null, "  JAVA  ", null, null).size());
