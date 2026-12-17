@@ -101,11 +101,11 @@ export default function App(){
    const min=Number(j.minExperience)||0,max=Number(j.maxExperience)||0;
    const knownExperience=min>0||max>0;
    const maxRange=Number(j.maxExperience)|| (min>0?15:0);
-   // Keep listings with undisclosed experience visible; the card labels them clearly.
-   const expOk=experienceFilter==="All"||(experienceFilter==="unknown"?!knownExperience:!knownExperience||(experienceFilter==="0-2"?min<=2&&maxRange>=0:experienceFilter==="2-5"?maxRange>=2&&min<=5:maxRange>=5));
+   // Unknown experience is only included in Any experience or Not specified; it must not pass a numeric band.
+   const expOk=experienceFilter==="All"||(experienceFilter==="unknown"?!knownExperience:knownExperience&&(experienceFilter==="0-2"?min<=2&&maxRange>=0:experienceFilter==="2-5"?maxRange>=2&&min<=5:maxRange>=5));
    const scoreOk=Number(minScore)===0||(j.score!==null&&j.score>=Number(minScore));
    const location=(j.location||"").toLowerCase();
-   const indiaLocation=/india|andhra pradesh|arunachal pradesh|assam|bihar|chhattisgarh|goa|gujarat|haryana|himachal pradesh|jharkhand|karnataka|kerala|madhya pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|punjab|rajasthan|sikkim|tamil nadu|telangana|tripura|uttar pradesh|uttarakhand|west bengal|delhi|jammu|ladakh|puducherry|chandigarh/i.test(location);
+   const indiaLocation=/india|andhra pradesh|arunachal pradesh|assam|bihar|chhattisgarh|goa|gujarat|haryana|himachal pradesh|jharkhand|karnataka|kerala|madhya pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|punjab|rajasthan|sikkim|tamil nadu|telangana|tripura|uttar pradesh|uttarakhand|west bengal|delhi|jammu|ladakh|puducherry|chandigarh|bengaluru|bangalore|chennai|hyderabad|pune|mumbai|gurgaon|gurugram|noida|kolkata|kochi|cochin|coimbatore|ahmedabad|jaipur|indore|mysore|mysuru|mangalore|mangaluru|lucknow|bhopal|nagpur|vadodara|surat|visakhapatnam|vizag|thiruvananthapuram|trivandrum|bhubaneswar|patna|ranchi|dehradun|amritsar|rajkot|nashik|faridabad|ghaziabad/i.test(location);
    // A generic "Remote" label is not proof that a vacancy is India-eligible.
    const countryOk=locationFilter==="All"||(locationFilter==="India"?indiaLocation:location.includes(locationFilter.toLowerCase()));
    const terms=searchTerm?searchTerm.split(/\s+/).filter(Boolean):[];
