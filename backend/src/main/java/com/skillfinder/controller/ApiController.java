@@ -33,6 +33,7 @@ return data.saveProfile(principal.getName(),parser.parse(text));
 }
 @GetMapping("/profile") public ResumeProfile profile(Principal p){return data.getProfile(p.getName()).orElseThrow(()->new IllegalStateException("No resume profile found. Upload or paste a resume first."));}
 @PutMapping("/profile") public ResumeProfile updateProfile(@Valid @RequestBody ResumeProfile profile,Principal p){return data.saveProfile(p.getName(),profile);}
+@GetMapping("/jobs/feeds/status") public Map<String,Object> feedStatus(){return jobs.feedStatus();}
 @GetMapping("/jobs") public List<Job> jobs(@RequestParam(required=false)String company,@RequestParam(required=false)String location,@RequestParam(required=false)String q,@RequestParam(required=false)String workMode){return jobs.search(company,location,q,workMode,null);}
 @GetMapping("/jobs/matches") public List<JobMatch> matches(@RequestParam(defaultValue="0")int minScore,@RequestParam(required=false)String company,@RequestParam(required=false)String location,@RequestParam(required=false)String q,@RequestParam(required=false)String workMode,Principal p){
 ResumeProfile profile=data.getProfile(p.getName()).orElseThrow(()->new IllegalStateException("Upload or paste a resume first."));

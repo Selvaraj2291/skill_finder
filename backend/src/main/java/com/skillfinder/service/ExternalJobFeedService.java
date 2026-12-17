@@ -15,6 +15,8 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Logger;
 
 @Service
 public class ExternalJobFeedService {
@@ -24,17 +26,27 @@ public class ExternalJobFeedService {
     private final List<String> leverSites;
     private final List<String> ashbyBoards;
     private final List<String> smartRecruitersCompanies;
+    private final List<String> workableBoards, recruiteeBoards, breezyBoards, pinpointBoards;
     private final AtomicReference<List<Job>> cache = new AtomicReference<>(List.of());
+    private static final Logger LOG = Logger.getLogger(ExternalJobFeedService.class.getName());
+    private final Map<String,Integer> sourceCounts = new ConcurrentHashMap<>();
+    private final Map<String,String> sourceErrors = new ConcurrentHashMap<>();
 
     public ExternalJobFeedService(
             @Value("${app.jobs.greenhouse-boards:}") String greenhouse,
             @Value("${app.jobs.lever-sites:}") String lever,
             @Value("${app.jobs.ashby-boards:}") String ashby,
-            @Value("${app.jobs.smartrecruiters-companies:}") String smartRecruiters) {
+            @Value("${app.jobs.smartrecruiters-companies:}") String smartRecruiters,
+            @Value("${app.jobs.workable-boards:}") String workable,
+            @Value("${app.jobs.recruitee-boards:}") String recruitee,
+            @Value("${app.jobs.breezy-boards:}") String breezy,
+            @Value("${app.jobs.pinpoint-boards:}") String pinpoint) {
         greenhouseBoards = parseSlugs(greenhouse);
         leverSites = parseSlugs(lever);
         ashbyBoards = parseSlugs(ashby);
         smartRecruitersCompanies = parseSlugs(smartRecruiters);
+        workableBoards=parseSlugs(workable); recruiteeBoards=parseSlugs(recruitee);
+        breezyBoards=parseSlugs(breezy); pinpointBoards=parseSlugs(pinpoint);
     }
 
     private List<String> parseSlugs(String value) {
@@ -48,11 +60,14 @@ public class ExternalJobFeedService {
             initialDelayString = "${app.jobs.initial-delay-ms:60000}")
     public void refresh() {
         Map<Long, Job> unique = new LinkedHashMap<>();
+        sourceCounts.clear(); sourceErrors.clear();
         fetchGreenhouse(unique);
         fetchLever(unique);
         fetchAshby(unique);
         fetchSmartRecruiters(unique);
+        fetchWorkable(unique); fetchRecruitee(unique); fetchBreezy(unique); fetchPinpoint(unique);
         cache.set(List.copyOf(unique.values()));
+        LOG.info("Job feed refresh: " + unique.size() + " unique jobs; sources=" + sourceCounts + "; errors=" + sourceErrors.keySet());
     }
 
     private void fetchGreenhouse(Map<Long, Job> unique) {
@@ -76,8 +91,9 @@ public class ExternalJobFeedService {
                     add(unique, "greenhouse:" + board + ":" + item.path("id").asText(),
                             title, company, item.path("location").path("name").asText("Not specified"),
                             description, "Not specified", posted(item.path("updated_at").asText()), url);
+                    sourceCounts.merge("Greenhouse:" + board, 1, Integer::sum);
                 }
-            } catch (Exception ignored) { }
+            } catch (Exception ex) { sourceErrors.put("Greenhouse:"+board,ex.toString()); LOG.warning("Greenhouse "+board+": "+ex.getMessage()); }
         }
     }
 
@@ -96,8 +112,9 @@ public class ExternalJobFeedService {
                     add(unique, "lever:" + site + ":" + text(item, "id"), title, displayName(site),
                             item.path("categories").path("location").asText("Not specified"),
                             description, mode, posted(item.path("createdAt").asText()), url);
+                    sourceCounts.merge("Lever:" + site, 1, Integer::sum);
                 }
-            } catch (Exception ignored) { }
+            } catch (Exception ex) { sourceErrors.put("Lever:"+site,ex.toString()); LOG.warning("Lever "+site+": "+ex.getMessage()); }
         }
     }
 
@@ -125,8 +142,9 @@ public class ExternalJobFeedService {
                     if (id.isBlank()) id = url;
                     add(unique, "ashby:" + board + ":" + id, title, displayName(board),
                             location, description, mode, posted(text(item, "publishedAt")), url);
+                    sourceCounts.merge("Ashby:" + board, 1, Integer::sum);
                 }
-            } catch (Exception ignored) { }
+            } catch (Exception ex) { sourceErrors.put("Ashby:"+board,ex.toString()); LOG.warning("Ashby "+board+": "+ex.getMessage()); }
         }
     }
 
@@ -162,6 +180,7 @@ public class ExternalJobFeedService {
                         if (mode.isBlank()) mode = extractWorkMode(description);
                         add(unique, "smartrecruiters:" + company + ":" + id, title, displayName(company),
                                 location, description, mode, posted(text(item, "releasedDate")), url);
+                        sourceCounts.merge("SmartRecruiters:" + company, 1, Integer::sum);
                     }
                     if (items.size() < 100) break;
                 } catch (Exception ignored) {
@@ -169,6 +188,68 @@ public class ExternalJobFeedService {
                 }
             }
         }
+    }
+
+    public Map<String,Object> getFeedStatus() { return Map.of("jobCount", cache.get().size(), "sourceCounts", new TreeMap<>(sourceCounts), "errors", new TreeMap<>(sourceErrors), "configuredBoards", Map.of("Greenhouse",greenhouseBoards.size(),"Lever",leverSites.size(),"Ashby",ashbyBoards.size(),"SmartRecruiters",smartRecruitersCompanies.size(),"Workable",workableBoards.size(),"Recruitee",recruiteeBoards.size(),"Breezy",breezyBoards.size(),"Pinpoint",pinpointBoards.size())); }
+
+
+    private void fetchWorkable(Map<Long,Job> unique) {
+        for(String board:workableBoards) try {
+            JsonNode root=http.get().uri("https://apply.workable.com/api/v1/widget/accounts/{board}?details=true",board).retrieve().body(JsonNode.class);
+            JsonNode items=root==null?null:root.path("jobs");
+            if(items!=null&&items.isArray()) for(JsonNode item:items) {
+                String id=text(item,"id"),title=text(item,"title"),url=text(item,"url");
+                if(url.isBlank())url=text(item,"application_url");
+                if(title.isBlank()||!validJobUrl(url))continue;
+                String loc=text(item,"location","location_str");
+                String desc=text(item,"description");
+                String mode=text(item,"location","workplace_type"); if(mode.isBlank())mode=extractWorkMode(desc);
+                add(unique,"workable:"+board+":"+id,title,displayName(board),loc,desc,mode,posted(text(item,"created_at")),url);
+                sourceCounts.merge("Workable:"+board,1,Integer::sum);
+            }
+        } catch(Exception ex) { sourceErrors.put("Workable:"+board,ex.toString()); LOG.warning("Workable "+board+": "+ex.getMessage()); }
+    }
+
+    private void fetchRecruitee(Map<Long,Job> unique) {
+        for(String board:recruiteeBoards) try {
+            JsonNode root=http.get().uri("https://{board}.recruitee.com/api/offers/",board).retrieve().body(JsonNode.class);
+            JsonNode items=root==null?null:root.path("offers");
+            if(items!=null&&items.isArray()) for(JsonNode item:items) {
+                String id=text(item,"id"),title=text(item,"title"),url=text(item,"careers_url");
+                if(url.isBlank())url=text(item,"careersUrl");
+                String desc=text(item,"description")+" "+text(item,"requirements");
+                if(title.isBlank()||!validJobUrl(url))continue;
+                add(unique,"recruitee:"+board+":"+id,title,displayName(board),text(item,"location"),desc,extractWorkMode(desc),posted(text(item,"created_at")),url);
+                sourceCounts.merge("Recruitee:"+board,1,Integer::sum);
+            }
+        } catch(Exception ex) { sourceErrors.put("Recruitee:"+board,ex.toString()); LOG.warning("Recruitee "+board+": "+ex.getMessage()); }
+    }
+
+    private void fetchBreezy(Map<Long,Job> unique) {
+        for(String board:breezyBoards) try {
+            JsonNode root=http.get().uri("https://{board}.breezy.hr/json?verbose=true",board).retrieve().body(JsonNode.class);
+            if(root!=null&&root.isArray()) for(JsonNode item:root) {
+                String id=text(item,"id"),title=text(item,"name"),url=text(item,"url");
+                if(url.isBlank()&&!id.isBlank())url="https://"+board+".breezy.hr/p/"+id;
+                String desc=text(item,"description");
+                if(title.isBlank()||!validJobUrl(url))continue;
+                add(unique,"breezy:"+board+":"+id,title,displayName(board),text(item,"location"),desc,extractWorkMode(desc),posted(text(item,"published_date")),url);
+                sourceCounts.merge("Breezy:"+board,1,Integer::sum);
+            }
+        } catch(Exception ex) { sourceErrors.put("Breezy:"+board,ex.toString()); LOG.warning("Breezy "+board+": "+ex.getMessage()); }
+    }
+
+    private void fetchPinpoint(Map<Long,Job> unique) {
+        for(String board:pinpointBoards) try {
+            JsonNode root=http.get().uri("https://{board}.pinpointhq.com/postings.json",board).retrieve().body(JsonNode.class);
+            JsonNode items=root==null?null:root.path("data");
+            if(items!=null&&items.isArray()) for(JsonNode item:items) {
+                String id=text(item,"id"),title=text(item,"title"),url=text(item,"url"),desc=text(item,"description");
+                if(title.isBlank()||!validJobUrl(url))continue;
+                add(unique,"pinpoint:"+board+":"+id,title,displayName(board),text(item,"location"),desc,extractWorkMode(desc),posted(text(item,"created_at")),url);
+                sourceCounts.merge("Pinpoint:"+board,1,Integer::sum);
+            }
+        } catch(Exception ex) { sourceErrors.put("Pinpoint:"+board,ex.toString()); LOG.warning("Pinpoint "+board+": "+ex.getMessage()); }
     }
 
     private void add(Map<Long, Job> unique, String key, String title, String company,

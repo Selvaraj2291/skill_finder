@@ -63,3 +63,16 @@ SmartRecruiters' official public postings endpoint supports public-only listings
 https://developers.smartrecruiters.com/reference/v1listpostings
 
 Set the production environment variable `SMARTRECRUITERS_COMPANIES` to a comma-separated list of verified company identifiers to override the defaults. Set `ASHBY_BOARDS` for confirmed Ashby boards.
+
+
+## Expanded public employer feed connectors
+
+The service also supports public job-board widgets and feeds for Workable, Recruitee, Breezy HR and Pinpoint. These are direct employer career-site sources, not copied from job aggregators.
+
+Production defaults include the following Workable boards, whose public career pages were verified during this update: `gsstech-group`, `docyt`, `youtrip`, `mercari-india`, `minderacraft`, `astrome-technologies`, `rapyuta-robotics` and `digitals`. The existing Ashby configuration is enabled for `zapier`, `surveymonkey`, `aiprise` and `ontic`; verify current availability on each employer page because boards can change.
+
+Set `WORKABLE_BOARDS`, `RECRUITEE_BOARDS`, `BREEZY_BOARDS` and `PINPOINT_BOARDS` to comma-separated employer board identifiers. Only verified public employer board identifiers should be added. Empty Recruitee/Breezy/Pinpoint values are intentional until employer-specific boards are validated.
+
+Authenticated endpoint `GET /api/jobs/feeds/status` reports configured board counts, source vacancy counts and per-board failures. The Discover page displays the latest refresh summary. Posting dates are displayed when the employer feed publishes them; otherwise the UI explicitly says the date was not provided.
+
+The India filter now recognises Indian states and union territories, not only a short list of major cities. Vacancy dates remain source-provided and are not fabricated.
