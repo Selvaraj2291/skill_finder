@@ -92,3 +92,14 @@ The production Postgres profile now includes four additional SmartRecruiters pub
 These expand coverage beyond the existing technology-company directory into hospitality, consulting and life sciences. The SmartRecruiters adapter now records per-company/page errors in the feed status endpoint rather than silently swallowing failures.
 
 Coverage remains based on configured public boards, not an exhaustive global job index. Additional Workday, SAP SuccessFactors, Oracle Recruiting, Eightfold, iCIMS, Radancy, Keka, Zoho Recruit and other employer systems need their own supported adapters and verified tenant identifiers. Do not add unverified slugs or manufacture vacancy data. Review actual per-board counts and errors after deployment before claiming a source is operational.
+
+
+## Workday public career-site adapter
+
+The backend now supports employer-specific Workday career sites through the public career-site search route. The initial production configuration is Accenture India:
+
+- Employer: Accenture
+- Career site: https://accenture.wd103.myworkdayjobs.com/AccentureCareers
+- Configuration: `WORKDAY_SITES=Accenture|accenture.wd103.myworkdayjobs.com|accenture|AccentureCareers`
+
+Multiple entries can be separated with semicolons. Each entry is `Company|host|tenant|site`. The adapter pages through the public listing endpoint, builds job-specific employer URLs from each returned external path, and preserves the relative posting age when Workday does not return an absolute date. Workday's career-site route is not a documented third-party public API, so it is best-effort and must be monitored for changes or access restrictions. If a tenant blocks this access, Skill Finder records the source error and keeps other feeds available.
