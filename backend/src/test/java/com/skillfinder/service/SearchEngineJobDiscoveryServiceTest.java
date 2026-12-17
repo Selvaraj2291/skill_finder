@@ -37,4 +37,14 @@ class SearchEngineJobDiscoveryServiceTest {
         assertTrue(service.discover().isEmpty());
         assertEquals(0, service.getStatus().get("jobs"));
     }
+    @Test
+    void extractsExplicitExperienceRangesAndMinimumsFromSearchListings() {
+        assertArrayEquals(new double[]{2, 5},
+                SearchEngineJobDiscoveryService.extractExperience("Requires 2-5 years of relevant experience"));
+        assertArrayEquals(new double[]{3, 15},
+                SearchEngineJobDiscoveryService.extractExperience("Minimum 3 years experience"));
+        assertArrayEquals(new double[]{0, 0},
+                SearchEngineJobDiscoveryService.extractExperience("Experience not specified"));
+    }
+
 }

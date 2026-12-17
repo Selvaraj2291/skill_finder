@@ -489,7 +489,17 @@ public class ExternalJobFeedService {
                 Map.entry("coimbatore", "Coimbatore"), Map.entry("ahmedabad", "Ahmedabad"),
                 Map.entry("jaipur", "Jaipur"), Map.entry("indore", "Indore"),
                 Map.entry("trivandrum", "Thiruvananthapuram"),
-                Map.entry("thiruvananthapuram", "Thiruvananthapuram"));
+                Map.entry("thiruvananthapuram", "Thiruvananthapuram"),
+                Map.entry("mysore", "Mysuru"), Map.entry("mysuru", "Mysuru"),
+                Map.entry("mangalore", "Mangaluru"), Map.entry("mangaluru", "Mangaluru"),
+                Map.entry("lucknow", "Lucknow"), Map.entry("bhopal", "Bhopal"),
+                Map.entry("nagpur", "Nagpur"), Map.entry("vadodara", "Vadodara"),
+                Map.entry("surat", "Surat"), Map.entry("visakhapatnam", "Visakhapatnam"),
+                Map.entry("vizag", "Visakhapatnam"), Map.entry("bhubaneswar", "Bhubaneswar"),
+                Map.entry("patna", "Patna"), Map.entry("ranchi", "Ranchi"),
+                Map.entry("dehradun", "Dehradun"), Map.entry("amritsar", "Amritsar"),
+                Map.entry("rajkot", "Rajkot"), Map.entry("nashik", "Nashik"),
+                Map.entry("faridabad", "Faridabad"), Map.entry("ghaziabad", "Ghaziabad"));
         for (var city : cities.entrySet()) if (lower.contains(city.getKey())) return value + ", India";
         return value;
     }

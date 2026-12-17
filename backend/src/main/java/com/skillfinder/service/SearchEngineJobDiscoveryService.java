@@ -69,6 +69,8 @@ public class SearchEngineJobDiscoveryService {
                         var builder = uri.scheme("https").host("serpapi.com").path("/search.json")
                                 .queryParam("engine", "google_jobs")
                                 .queryParam("q", query)
+                                .queryParam("location", "India")
+                                .queryParam("google_domain", "google.co.in")
                                 .queryParam("api_key", apiKey)
                                 .queryParam("hl", "en").queryParam("gl", "in");
                         if (pageToken != null && !pageToken.isBlank()) {
@@ -97,9 +99,10 @@ public class SearchEngineJobDiscoveryService {
                             String mode = value(item.path("detected_extensions"), "work_from_home")
                                     .equalsIgnoreCase("true") ? "Remote" : "Not specified";
                             List<String> skills = extractSkills(title + " " + description);
+                            double[] experience = extractExperience(description);
                             Job job = new Job(stableId(key), title, company, "Search engine listing",
                                     location.isBlank() ? "Not specified" : location, mode,
-                                    0, 0, "Not disclosed", "Not specified", posted, skills,
+                                    experience[0], experience[1], "Not disclosed", "Not specified", posted, skills,
                                     "Not specified", applyUrl);
                             discovered.putIfAbsent(normalize(company) + "|" + normalize(title) + "|" +
                                     normalize(location), job);
@@ -152,6 +155,24 @@ public class SearchEngineJobDiscoveryService {
     private String value(JsonNode node, String field) {
         JsonNode value = node == null ? null : node.path(field);
         return value == null || value.isMissingNode() || value.isNull() ? "" : value.asText("").trim();
+    }
+
+    static double[] extractExperience(String description) {
+        String value = description == null ? "" : description.toLowerCase(Locale.ROOT);
+        java.util.regex.Matcher range = java.util.regex.Pattern.compile(
+                "(\\d+(?:\\.\\d+)?)\\s*(?:-|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)").matcher(value);
+        if (range.find()) {
+            double lower = Double.parseDouble(range.group(1)), upper = Double.parseDouble(range.group(2));
+            if (upper >= lower) return new double[]{lower, upper};
+        }
+        java.util.regex.Matcher minimum = java.util.regex.Pattern.compile(
+                "(?:minimum(?:\\s+of)?|at least|min\\.?)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:\\+\\s*)?(?:years?|yrs?)|(?<![a-z0-9])(\\d+(?:\\.\\d+)?)\\s*\\+\\s*(?:years?|yrs?)").matcher(value);
+        if (minimum.find()) {
+            String number = minimum.group(1) != null ? minimum.group(1) : minimum.group(2);
+            double lower = Double.parseDouble(number);
+            return new double[]{lower, Math.max(lower, 15)};
+        }
+        return new double[]{0, 0};
     }
 
     private String normalizePostedDate(String raw) {
