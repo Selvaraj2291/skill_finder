@@ -15,6 +15,8 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Logger;
 
 @Service
 public class ExternalJobFeedService {
@@ -25,6 +27,9 @@ public class ExternalJobFeedService {
     private final List<String> ashbyBoards;
     private final List<String> smartRecruitersCompanies;
     private final AtomicReference<List<Job>> cache = new AtomicReference<>(List.of());
+    private static final Logger LOG = Logger.getLogger(ExternalJobFeedService.class.getName());
+    private final Map<String,Integer> sourceCounts = new ConcurrentHashMap<>();
+    private final Map<String,String> sourceErrors = new ConcurrentHashMap<>();
 
     public ExternalJobFeedService(
             @Value("${app.jobs.greenhouse-boards:}") String greenhouse,
@@ -48,11 +53,13 @@ public class ExternalJobFeedService {
             initialDelayString = "${app.jobs.initial-delay-ms:60000}")
     public void refresh() {
         Map<Long, Job> unique = new LinkedHashMap<>();
+        sourceCounts.clear(); sourceErrors.clear();
         fetchGreenhouse(unique);
         fetchLever(unique);
         fetchAshby(unique);
         fetchSmartRecruiters(unique);
         cache.set(List.copyOf(unique.values()));
+        LOG.info("Job feed refresh: " + unique.size() + " unique jobs; sources=" + sourceCounts + "; errors=" + sourceErrors.keySet());
     }
 
     private void fetchGreenhouse(Map<Long, Job> unique) {
@@ -76,6 +83,7 @@ public class ExternalJobFeedService {
                     add(unique, "greenhouse:" + board + ":" + item.path("id").asText(),
                             title, company, item.path("location").path("name").asText("Not specified"),
                             description, "Not specified", posted(item.path("updated_at").asText()), url);
+                    sourceCounts.merge("Greenhouse:" + board, 1, Integer::sum);
                 }
             } catch (Exception ignored) { }
         }
@@ -96,6 +104,7 @@ public class ExternalJobFeedService {
                     add(unique, "lever:" + site + ":" + text(item, "id"), title, displayName(site),
                             item.path("categories").path("location").asText("Not specified"),
                             description, mode, posted(item.path("createdAt").asText()), url);
+                    sourceCounts.merge("Lever:" + site, 1, Integer::sum);
                 }
             } catch (Exception ignored) { }
         }
@@ -125,6 +134,7 @@ public class ExternalJobFeedService {
                     if (id.isBlank()) id = url;
                     add(unique, "ashby:" + board + ":" + id, title, displayName(board),
                             location, description, mode, posted(text(item, "publishedAt")), url);
+                    sourceCounts.merge("Ashby:" + board, 1, Integer::sum);
                 }
             } catch (Exception ignored) { }
         }
@@ -162,6 +172,7 @@ public class ExternalJobFeedService {
                         if (mode.isBlank()) mode = extractWorkMode(description);
                         add(unique, "smartrecruiters:" + company + ":" + id, title, displayName(company),
                                 location, description, mode, posted(text(item, "releasedDate")), url);
+                        sourceCounts.merge("SmartRecruiters:" + company, 1, Integer::sum);
                     }
                     if (items.size() < 100) break;
                 } catch (Exception ignored) {
@@ -170,6 +181,8 @@ public class ExternalJobFeedService {
             }
         }
     }
+
+    public Map<String,Object> getFeedStatus() { return Map.of("jobCount", cache.get().size(), "sourceCounts", new TreeMap<>(sourceCounts), "errors", new TreeMap<>(sourceErrors), "configuredBoards", Map.of("Greenhouse",greenhouseBoards.size(),"Lever",leverSites.size(),"Ashby",ashbyBoards.size(),"SmartRecruiters",smartRecruitersCompanies.size())); }
 
     private void add(Map<Long, Job> unique, String key, String title, String company,
                      String rawLocation, String description, String mode, String date, String url) {
