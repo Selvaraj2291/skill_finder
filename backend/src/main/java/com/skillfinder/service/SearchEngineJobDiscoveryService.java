@@ -160,13 +160,13 @@ public class SearchEngineJobDiscoveryService {
     static double[] extractExperience(String description) {
         String value = description == null ? "" : description.toLowerCase(Locale.ROOT);
         java.util.regex.Matcher range = java.util.regex.Pattern.compile(
-                "(\\\\d+(?:\\\\.\\\\d+)?)\\\\s*(?:-|to)\\\\s*(\\\\d+(?:\\\\.\\\\d+)?)\\\\s*(?:years?|yrs?)").matcher(value);
+                "(\d+(?:\.\d+)?)\s*(?:-|to)\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?)").matcher(value);
         if (range.find()) {
             double lower = Double.parseDouble(range.group(1)), upper = Double.parseDouble(range.group(2));
             if (upper >= lower) return new double[]{lower, upper};
         }
         java.util.regex.Matcher minimum = java.util.regex.Pattern.compile(
-                "(?:minimum(?:\\\\s+of)?|at least|min\\\\.? )\\\\s*(\\\\d+(?:\\\\.\\\\d+)?)\\\\s*(?:\\\\+\\\\s*)?(?:years?|yrs?)|(?<![a-z0-9])(\\\\d+(?:\\\\.\\\\d+)?)\\\\s*\\\\+\\\\s*(?:years?|yrs?)").matcher(value);
+                "(?:minimum(?:\s+of)?|at least|min\.?)\s*(\d+(?:\.\d+)?)\s*(?:\+\s*)?(?:years?|yrs?)|(?<![a-z0-9])(\d+(?:\.\d+)?)\s*\+\s*(?:years?|yrs?)").matcher(value);
         if (minimum.find()) {
             String number = minimum.group(1) != null ? minimum.group(1) : minimum.group(2);
             double lower = Double.parseDouble(number);
