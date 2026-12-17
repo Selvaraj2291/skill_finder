@@ -11,7 +11,7 @@ class SearchEngineJobDiscoveryServiceTest {
     @Test
     void discoveryIsSafelyDisabledWhenApiKeyIsMissing() {
         SearchEngineJobDiscoveryService service =
-                new SearchEngineJobDiscoveryService("", "Java developer jobs India|Spring Boot jobs India");
+                new SearchEngineJobDiscoveryService("", "Java developer jobs India|Spring Boot jobs India", 2);
 
         assertTrue(service.discover().isEmpty());
         assertEquals(Boolean.FALSE, service.getStatus().get("enabled"));
@@ -22,7 +22,7 @@ class SearchEngineJobDiscoveryServiceTest {
     @Test
     void discoveryIsSafelyDisabledWhenNoQueriesAreConfigured() {
         SearchEngineJobDiscoveryService service =
-                new SearchEngineJobDiscoveryService("test-key", "  ");
+                new SearchEngineJobDiscoveryService("test-key", "  ", 2);
 
         assertEquals(List.of(), service.discover());
         assertEquals(Boolean.FALSE, service.getStatus().get("enabled"));
@@ -32,7 +32,7 @@ class SearchEngineJobDiscoveryServiceTest {
     @Test
     void queryListIsAcceptedWithoutMakingNetworkCallsWhenKeyIsMissing() {
         SearchEngineJobDiscoveryService service =
-                new SearchEngineJobDiscoveryService(null, "Java developer jobs India|Java developer jobs India||");
+                new SearchEngineJobDiscoveryService(null, "Java developer jobs India|Java developer jobs India||", 2);
 
         assertTrue(service.discover().isEmpty());
         assertEquals(0, service.getStatus().get("jobs"));
