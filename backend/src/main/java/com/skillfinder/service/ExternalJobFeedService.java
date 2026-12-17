@@ -85,8 +85,14 @@ public class ExternalJobFeedService {
         fetchAshby(unique);
         fetchSmartRecruiters(unique);
         fetchWorkable(unique); fetchRecruitee(unique); fetchBreezy(unique); fetchPinpoint(unique); fetchWorkday(unique);
-        cache.set(List.copyOf(unique.values()));
-        LOG.info("Job feed refresh: " + unique.size() + " unique jobs; sources=" + sourceCounts + "; errors=" + sourceErrors.keySet());
+        List<Job> refreshedJobs = List.copyOf(unique.values());
+        if (refreshedJobs.isEmpty() && !cache.get().isEmpty()) {
+            LOG.warning("Job feed refresh returned zero jobs; retaining " + cache.get().size()
+                    + " previously loaded jobs. sources=" + sourceCounts + "; errors=" + sourceErrors);
+            return;
+        }
+        cache.set(refreshedJobs);
+        LOG.info("Job feed refresh: " + refreshedJobs.size() + " unique jobs; sources=" + sourceCounts + "; errors=" + sourceErrors.keySet());
     }
 
     private void fetchGreenhouse(Map<Long, Job> unique) {
