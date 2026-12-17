@@ -1,6 +1,6 @@
 # Verified employer feed registry
 
-Last reviewed: 2026-12-16. The following public Lever board identifiers were confirmed against employer job-board pages indexed for India opportunities. A company may have no active India vacancy at any given refresh; listings are never fabricated.
+Last reviewed: 2026-12-17. The following public Lever board identifiers were confirmed against employer job-board pages indexed for India opportunities. A company may have no active India vacancy at any given refresh; listings are never fabricated.
 
 | Employer | Verified public board | India evidence |
 |---|---|---|
@@ -38,3 +38,28 @@ The production feed refreshes every 30 minutes by default. A feed outage is isol
 ## Compliance and next steps
 
 These are public employer job-board endpoints, accessed read-only. Do not bypass login walls, CAPTCHA, bot controls or terms that prohibit automated access. Review the registry regularly and remove unavailable boards. Add new ATS adapters only after confirming public API availability and applicable terms.
+
+
+## Additional public ATS sources
+
+The backend also supports Ashby and SmartRecruiters public postings. SmartRecruiters company identifiers below were checked against public employer job portals showing India opportunities on 2026-12-17:
+
+| Employer | SmartRecruiters company identifier | Public portal |
+|---|---|---|
+| Bosch Group | `BoschGroup` | https://careers.smartrecruiters.com/BoschGroup |
+| Bosch Home Comfort | `Bosch-HomeComfort` | https://careers.smartrecruiters.com/Bosch-HomeComfort |
+| Tieto | `Tieto2` | https://jobs.smartrecruiters.com/Tieto2 |
+| Experian | `Experian` | https://jobs.smartrecruiters.com/Experian |
+| AECOM | `AECOM2` | https://jobs.smartrecruiters.com/AECOM2 |
+| PhonePe | `PHONEPELIMITED` | https://jobs.smartrecruiters.com/PHONEPELIMITED |
+| LinkedIn | `LinkedIn3` | https://jobs.smartrecruiters.com/LinkedIn3 |
+
+The production profile enables the identifiers that have returned India-facing public job pages. Bosch Home Comfort is documented as a verified candidate board but is not enabled by default to avoid overlapping Bosch Group coverage. These boards can still contain no matching vacancy at refresh time.
+
+Ashby is implemented but intentionally has no default board identifiers yet. Configure `ASHBY_BOARDS` only after confirming the employer's own hosted Ashby job-board URL; the last path segment is the board name. Ashby's official public API returns published job postings and documents the job URL, apply URL, location, workplace type and published date:
+https://developers.ashbyhq.com/docs/public-job-posting-api
+
+SmartRecruiters' official public postings endpoint supports public-only listings, pagination and location filters:
+https://developers.smartrecruiters.com/reference/v1listpostings
+
+Set the production environment variable `SMARTRECRUITERS_COMPANIES` to a comma-separated list of verified company identifiers to override the defaults. Set `ASHBY_BOARDS` for confirmed Ashby boards.
