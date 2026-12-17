@@ -34,6 +34,7 @@ public class ExternalJobFeedService {
     private final RestClient http = RestClient.builder().build();
     private final ObjectMapper json = new ObjectMapper();
     private final JobFeedSnapshotRepository snapshotRepository;
+    private final SearchEngineJobDiscoveryService searchDiscovery;
     private final List<String> greenhouseBoards;
     private final List<String> leverSites;
     private final List<String> ashbyBoards;
@@ -58,8 +59,10 @@ public class ExternalJobFeedService {
             @Value("${app.jobs.personio-boards:}") String personio,
             @Value("${app.jobs.teamtailor-boards:}") String teamtailor,
             @Value("${app.jobs.workday-sites:}") String workday,
-            JobFeedSnapshotRepository snapshotRepository) {
+            JobFeedSnapshotRepository snapshotRepository,
+            SearchEngineJobDiscoveryService searchDiscovery) {
         this.snapshotRepository = snapshotRepository;
+        this.searchDiscovery = searchDiscovery;
         greenhouseBoards = parseSlugs(greenhouse);
         leverSites = parseSlugs(lever);
         ashbyBoards = parseSlugs(ashby);
@@ -134,6 +137,13 @@ public class ExternalJobFeedService {
         fetchAshby(unique);
         fetchSmartRecruiters(unique);
         fetchWorkable(unique); fetchRecruitee(unique); fetchBreezy(unique); fetchPinpoint(unique); fetchPersonio(unique); fetchTeamtailor(unique); fetchWorkday(unique);
+        // Search-engine discovery broadens coverage beyond manually registered employer boards.
+        for (Job discovered : searchDiscovery.discover()) {
+            String duplicateKey = normalize(discovered.company()) + "|" + normalize(discovered.title()) + "|" + normalize(discovered.location());
+            boolean duplicate = unique.values().stream().anyMatch(existing ->
+                    (normalize(existing.company()) + "|" + normalize(existing.title()) + "|" + normalize(existing.location())).equals(duplicateKey));
+            if (!duplicate) unique.putIfAbsent(discovered.id(), discovered);
+        }
         List<Job> refreshedJobs = List.copyOf(unique.values());
         if (refreshedJobs.isEmpty() && !cache.get().isEmpty()) {
             LOG.warning("Job feed refresh returned zero jobs; retaining " + cache.get().size()
@@ -267,7 +277,7 @@ public class ExternalJobFeedService {
         }
     }
 
-    public Map<String,Object> getFeedStatus() { return Map.of("jobCount", cache.get().size(), "sourceCounts", new TreeMap<>(sourceCounts), "errors", new TreeMap<>(sourceErrors), "configuredBoards", Map.ofEntries(Map.entry("Greenhouse",greenhouseBoards.size()),Map.entry("Lever",leverSites.size()),Map.entry("Ashby",ashbyBoards.size()),Map.entry("SmartRecruiters",smartRecruitersCompanies.size()),Map.entry("Workable",workableBoards.size()),Map.entry("Recruitee",recruiteeBoards.size()),Map.entry("Breezy",breezyBoards.size()),Map.entry("Pinpoint",pinpointBoards.size()),Map.entry("Personio",personioBoards.size()),Map.entry("Teamtailor",teamtailorBoards.size()),Map.entry("Workday",workdayBoards.size()))); }
+    public Map<String,Object> getFeedStatus() { return Map.of("jobCount", cache.get().size(), "sourceCounts", new TreeMap<>(sourceCounts), "errors", new TreeMap<>(sourceErrors), "searchDiscovery", searchDiscovery.getStatus(), "configuredBoards", Map.ofEntries(Map.entry("Greenhouse",greenhouseBoards.size()),Map.entry("Lever",leverSites.size()),Map.entry("Ashby",ashbyBoards.size()),Map.entry("SmartRecruiters",smartRecruitersCompanies.size()),Map.entry("Workable",workableBoards.size()),Map.entry("Recruitee",recruiteeBoards.size()),Map.entry("Breezy",breezyBoards.size()),Map.entry("Pinpoint",pinpointBoards.size()),Map.entry("Personio",personioBoards.size()),Map.entry("Teamtailor",teamtailorBoards.size()),Map.entry("Workday",workdayBoards.size()))); }
 
 
     private void fetchWorkday(Map<Long, Job> unique) {
