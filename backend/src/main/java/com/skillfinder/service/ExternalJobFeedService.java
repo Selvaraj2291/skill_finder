@@ -153,6 +153,17 @@ public class ExternalJobFeedService {
         cache.set(refreshedJobs);
         if (!refreshedJobs.isEmpty()) persistSnapshot(refreshedJobs);
         LOG.info("Job feed refresh: " + refreshedJobs.size() + " unique jobs; sources=" + sourceCounts + "; errors=" + sourceErrors.keySet());
+        List<Job> accentureJobs = refreshedJobs.stream()
+                .filter(job -> job.company() != null && job.company().toLowerCase(Locale.ROOT).contains("accenture"))
+                .toList();
+        LOG.info("Accenture feed diagnostics: count=" + accentureJobs.size()
+                + "; locationCounts=" + accentureJobs.stream().collect(java.util.stream.Collectors.groupingBy(
+                        job -> Objects.toString(job.location(), "Not specified"),
+                        java.util.stream.Collectors.counting()))
+                + "; sample=" + accentureJobs.stream().limit(12)
+                        .map(job -> job.title() + " [" + job.location() + ", posted=" + job.postedDate()
+                                + ", exp=" + job.minExperience() + "-" + job.maxExperience() + "]").toList()
+                + "; searchDiscovery=" + searchDiscovery.getStatus());
     }
 
     private void fetchGreenhouse(Map<Long, Job> unique) {
