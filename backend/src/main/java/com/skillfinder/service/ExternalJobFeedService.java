@@ -310,6 +310,12 @@ public class ExternalJobFeedService {
                         String url = "https://" + board.host() + "/" + board.site() + "/" +
                                 externalPath.replaceFirst("^/+", "");
                         String location = text(item, "locationsText");
+                        // Workday list results may omit locations or only provide a count.
+                        // Resolve the public posting detail before country filters are applied.
+                        if (location.isBlank() || location.matches("(?i)\\d+\\s+locations?")) {
+                            String detailLocation = fetchWorkdayLocation(board, externalPath);
+                            if (!detailLocation.isBlank()) location = detailLocation;
+                        }
                         if (location.isBlank()) location = "Not specified";
                         String postedDate = text(item, "postedOn");
                         add(unique, "workday:" + board.tenant() + ":" + board.site() + ":" + externalPath,
@@ -328,6 +334,38 @@ public class ExternalJobFeedService {
                 LOG.warning("Workday " + board.company() + ": " + ex.getMessage());
             }
         }
+    }
+
+    private String fetchWorkdayLocation(WorkdayBoard board, String externalPath) {
+        try {
+            String path = externalPath.startsWith("/") ? externalPath : "/" + externalPath;
+            JsonNode root = http.get()
+                    .uri("https://" + board.host() + "/wday/cxs/" + board.tenant() + "/" + board.site() + path)
+                    .retrieve().body(JsonNode.class);
+            JsonNode info = root == null ? null : root.path("jobPostingInfo");
+            if (info == null || info.isMissingNode() || info.isNull()) return "";
+            List<String> locations = new ArrayList<>();
+            addWorkdayLocation(locations, info.path("location"));
+            JsonNode additional = info.path("additionalLocations");
+            if (additional.isArray()) for (JsonNode location : additional) addWorkdayLocation(locations, location);
+            String country = text(info, "country", "descriptor");
+            if (!country.isBlank() && locations.stream().noneMatch(value ->
+                    value.toLowerCase(Locale.ROOT).contains(country.toLowerCase(Locale.ROOT)))) locations.add(country);
+            return locations.stream().filter(value -> !value.isBlank()).distinct()
+                    .collect(java.util.stream.Collectors.joining(" · "));
+        } catch (Exception ex) {
+            LOG.fine("Workday location detail unavailable for " + board.company()
+                    + " (" + ex.getClass().getSimpleName() + ")");
+            return "";
+        }
+    }
+
+    private void addWorkdayLocation(List<String> locations, JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) return;
+        String value = node.isTextual() ? node.asText() : text(node, "descriptor");
+        if (value.isBlank()) value = text(node, "name");
+        if (value.isBlank()) value = text(node, "location");
+        if (!value.isBlank()) locations.add(value.trim());
     }
 
     private void fetchWorkable(Map<Long,Job> unique) {
