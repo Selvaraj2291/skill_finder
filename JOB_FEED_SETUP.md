@@ -76,3 +76,19 @@ Set `WORKABLE_BOARDS`, `RECRUITEE_BOARDS`, `BREEZY_BOARDS` and `PINPOINT_BOARDS`
 Authenticated endpoint `GET /api/jobs/feeds/status` reports configured board counts, source vacancy counts and per-board failures. The Discover page displays the latest refresh summary. Posting dates are displayed when the employer feed publishes them; otherwise the UI explicitly says the date was not provided.
 
 The India filter now recognises Indian states and union territories, not only a short list of major cities. Vacancy dates remain source-provided and are not fabricated.
+
+
+## Additional employer coverage (2026-12-17)
+
+The production Postgres profile now includes four additional SmartRecruiters public boards, selected from current public employer-board listings:
+
+| Employer | SmartRecruiters identifier | Public board |
+|---|---|---|
+| Accor | `AccorHotel` | https://careers.smartrecruiters.com/AccorHotel |
+| Nagarro | `Nagarro1` | https://careers.smartrecruiters.com/Nagarro1 |
+| Radisson Hotel Group | `rhg` | https://careers.smartrecruiters.com/rhg |
+| Amgen | `Amgen` | https://careers.smartrecruiters.com/Amgen |
+
+These expand coverage beyond the existing technology-company directory into hospitality, consulting and life sciences. The SmartRecruiters adapter now records per-company/page errors in the feed status endpoint rather than silently swallowing failures.
+
+Coverage remains based on configured public boards, not an exhaustive global job index. Additional Workday, SAP SuccessFactors, Oracle Recruiting, Eightfold, iCIMS, Radancy, Keka, Zoho Recruit and other employer systems need their own supported adapters and verified tenant identifiers. Do not add unverified slugs or manufacture vacancy data. Review actual per-board counts and errors after deployment before claiming a source is operational.
