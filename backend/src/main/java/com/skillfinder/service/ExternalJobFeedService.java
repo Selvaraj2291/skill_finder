@@ -3,6 +3,10 @@ package com.skillfinder.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.skillfinder.model.Job;
+import com.skillfinder.entity.JobFeedSnapshotEntity;
+import com.skillfinder.repository.JobFeedSnapshotRepository;
+import com.fasterxml.jackson.core.type.TypeReference;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -11,6 +15,7 @@ import org.springframework.web.client.RestClient;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -22,6 +27,7 @@ import java.util.logging.Logger;
 public class ExternalJobFeedService {
     private final RestClient http = RestClient.builder().build();
     private final ObjectMapper json = new ObjectMapper();
+    private final JobFeedSnapshotRepository snapshotRepository;
     private final List<String> greenhouseBoards;
     private final List<String> leverSites;
     private final List<String> ashbyBoards;
@@ -43,7 +49,9 @@ public class ExternalJobFeedService {
             @Value("${app.jobs.recruitee-boards:}") String recruitee,
             @Value("${app.jobs.breezy-boards:}") String breezy,
             @Value("${app.jobs.pinpoint-boards:}") String pinpoint,
-            @Value("${app.jobs.workday-sites:}") String workday) {
+            @Value("${app.jobs.workday-sites:}") String workday,
+            JobFeedSnapshotRepository snapshotRepository) {
+        this.snapshotRepository = snapshotRepository;
         greenhouseBoards = parseSlugs(greenhouse);
         leverSites = parseSlugs(lever);
         ashbyBoards = parseSlugs(ashby);
@@ -75,6 +83,38 @@ public class ExternalJobFeedService {
                 .distinct().toList();
     }
 
+    @PostConstruct
+    public void loadPersistedSnapshot() {
+        try {
+            snapshotRepository.findById("live").ifPresent(snapshot -> {
+                try {
+                    List<Job> restored = json.readValue(snapshot.getJobsJson(), new TypeReference<List<Job>>() {});
+                    if (restored != null && !restored.isEmpty()) {
+                        cache.set(List.copyOf(restored));
+                        LOG.info("Restored " + restored.size() + " jobs from the last persisted feed snapshot.");
+                    }
+                } catch (Exception ex) {
+                    LOG.warning("Could not restore the persisted job feed snapshot: " + ex.getMessage());
+                }
+            });
+        } catch (Exception ex) {
+            LOG.warning("Could not read the persisted job feed snapshot: " + ex.getMessage());
+        }
+    }
+
+    private void persistSnapshot(List<Job> jobs) {
+        try {
+            String payload = json.writeValueAsString(jobs);
+            JobFeedSnapshotEntity snapshot = snapshotRepository.findById("live")
+                    .orElseGet(() -> new JobFeedSnapshotEntity("live", payload, Instant.now()));
+            snapshot.setJobsJson(payload);
+            snapshot.setUpdatedAt(Instant.now());
+            snapshotRepository.save(snapshot);
+        } catch (Exception ex) {
+            LOG.warning("Could not persist the latest job feed snapshot: " + ex.getMessage());
+        }
+    }
+
     @Scheduled(fixedDelayString = "${app.jobs.refresh-ms:1800000}",
             initialDelayString = "${app.jobs.initial-delay-ms:60000}")
     public void refresh() {
@@ -92,6 +132,7 @@ public class ExternalJobFeedService {
             return;
         }
         cache.set(refreshedJobs);
+        if (!refreshedJobs.isEmpty()) persistSnapshot(refreshedJobs);
         LOG.info("Job feed refresh: " + refreshedJobs.size() + " unique jobs; sources=" + sourceCounts + "; errors=" + sourceErrors.keySet());
     }
 
@@ -436,13 +477,21 @@ public class ExternalJobFeedService {
     }
 
     private String posted(String value) {
-        if (value == null || value.isBlank()) return "Recently";
-        try { return DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC).format(Instant.parse(value)); }
-        catch (Exception ignored) {
-            String cleaned = value.trim();
-            if (cleaned.matches("\\d{4}-\\d{2}-\\d{2}.*")) return cleaned.substring(0, 10);
-            if (cleaned.regionMatches(true, 0, "Posted ", 0, 7)) return cleaned.substring(7);
-            return cleaned;
+        if (value == null || value.isBlank()) return "Not specified";
+        String cleaned = value.trim();
+        try { return DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC).format(Instant.parse(cleaned)); } catch (Exception ignored) { }
+        try { return java.time.OffsetDateTime.parse(cleaned).toLocalDate().toString(); } catch (Exception ignored) { }
+        try { return java.time.LocalDate.parse(cleaned.substring(0, 10)).toString(); } catch (Exception ignored) { }
+        String relative = cleaned.replaceFirst("(?i)^posted\\s+", "").trim();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        if (relative.equalsIgnoreCase("today") || relative.equalsIgnoreCase("just posted")) return today.toString();
+        if (relative.equalsIgnoreCase("yesterday")) return today.minusDays(1).toString();
+        java.util.regex.Matcher age = java.util.regex.Pattern.compile("(?i)^(\\d+)\\+?\\s*(day|week|month)s?\\s+ago$").matcher(relative);
+        if (age.matches()) {
+            long amount = Long.parseLong(age.group(1));
+            long days = switch (age.group(2).toLowerCase(Locale.ROOT)) { case "week" -> amount * 7; case "month" -> amount * 30; default -> amount; };
+            return today.minusDays(days).toString();
         }
+        return "Not specified";
     }
 }
