@@ -144,7 +144,7 @@ public class ExternalJobFeedService {
                     String id = text(item, "id");
                     String url = text(item, "applyUrl");
                     if (!validJobUrl(url) && !id.isBlank())
-                        url = "https://careers.smartrecruiters.com/" + company + "/" + id;
+                        url = "https://jobs.smartrecruiters.com/" + company + "/" + id;
                     if (title.isBlank() || !validJobUrl(url)) continue;
                     String location = text(item, "location", "city");
                     if (location.isBlank()) location = text(item, "location", "region");
