@@ -84,14 +84,15 @@ export default function App(){
   const filtered=allJobs.filter(j=>{
    const min=Number(j.minExperience)||0,max=Number(j.maxExperience)||0;
    const knownExperience=min>0||max>0;
-   const expOk=experienceFilter==="All"||(experienceFilter==="unknown"?!knownExperience:experienceFilter==="0-2"?knownExperience&&min<2:experienceFilter==="2-5"?knownExperience&&min>=2&&min<5:min>=5);
+   const maxRange=Number(j.maxExperience)|| (min>0?15:0);
+   const expOk=experienceFilter==="All"||(experienceFilter==="unknown"?!knownExperience:experienceFilter==="0-2"?knownExperience&&min<=2&&maxRange>=0:experienceFilter==="2-5"?knownExperience&&maxRange>=2&&min<=5:maxRange>=5);
    const scoreOk=Number(minScore)===0||(j.score!==null&&j.score>=Number(minScore));
    const location=(j.location||"").toLowerCase();
    const countryOk=locationFilter==="All"||(locationFilter==="India"?/india|\bremote\b|andhra pradesh|arunachal pradesh|assam|bihar|chhattisgarh|goa|gujarat|haryana|himachal pradesh|jharkhand|karnataka|kerala|madhya pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|punjab|rajasthan|sikkim|tamil nadu|telangana|tripura|uttar pradesh|uttarakhand|west bengal|delhi|jammu|ladakh|puducherry|chandigarh/i.test(location):location.includes(locationFilter.toLowerCase()));
-   const terms=searchTerm?searchTerm.split(/\\s+/).filter(Boolean):[];
+   const terms=searchTerm?searchTerm.split(/\s+/).filter(Boolean):[];
    const searchable=[j.title,j.company,j.location,j.domain,j.jobType,j.description,...(j.skills||[])].join(" ").toLowerCase();
    const searchOk=!terms.length||terms.every(term=>searchable.includes(term));
-   return (mode==="All"||(j.mode||"").toLowerCase().includes(mode.toLowerCase()))&&(companyFilter==="All"||j.company.toLowerCase()===companyFilter.toLowerCase())&&countryOk&&expOk&&scoreOk&&(skillFilter==="All"||(j.skills||[]).some(s=>s.toLowerCase()===skillFilter.toLowerCase()))&&searchOk;
+   return (mode==="All"||(j.mode||"").toLowerCase().includes(mode.toLowerCase()))&&(companyFilter==="All"||String(j.company||"").trim().toLowerCase()===companyFilter.trim().toLowerCase())&&countryOk&&expOk&&scoreOk&&(skillFilter==="All"||(j.skills||[]).some(s=>s.toLowerCase()===skillFilter.toLowerCase()))&&searchOk;
   });
   const relevance=(j)=>{if(!searchTerm)return j.score??0;const q=searchTerm;const title=(j.title||"").toLowerCase(),company=(j.company||"").toLowerCase(),skills=(j.skills||[]).map(s=>s.toLowerCase());return (title===q?1000:title.includes(q)?600:0)+(skills.some(s=>s===q)?450:skills.some(s=>s.includes(q))?250:0)+(company.includes(q)?150:0)+(j.score??0);};
   return filtered.sort((x,y)=>sortBy==="newest"?Date.parse(y.postedDate||"")-Date.parse(x.postedDate||""):sortBy==="company"?(x.company||"").localeCompare(y.company||""):relevance(y)-relevance(x));
