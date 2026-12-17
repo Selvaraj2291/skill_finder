@@ -29,6 +29,9 @@ public class SearchEngineJobDiscoveryService {
     private final String apiKey;
     private final List<String> queries;
     private final int maxPagesPerQuery;
+    private volatile List<Job> cachedJobs = List.of();
+    private volatile long lastAttemptMillis;
+    private int nextQueryIndex;
     private final Map<String, Object> status = new ConcurrentHashMap<>();
 
     private RestClient buildHttpClient() {
@@ -49,7 +52,7 @@ public class SearchEngineJobDiscoveryService {
         this.maxPagesPerQuery = Math.max(1, Math.min(3, configuredMaxPages));
     }
 
-    public List<Job> discover() {
+    public synchronized List<Job> discover() {
         status.clear();
         if (apiKey.isBlank() || queries.isEmpty()) {
             status.put("enabled", false);
@@ -58,11 +61,21 @@ public class SearchEngineJobDiscoveryService {
             return List.of();
         }
 
+        long now = System.currentTimeMillis();
+        if (lastAttemptMillis > 0 && now - lastAttemptMillis < 86_400_000L) {
+            status.put("enabled", true); status.put("cacheHit", true); status.put("jobs", cachedJobs.size());
+            return cachedJobs;
+        }
+        lastAttemptMillis = now;
         Map<String, Job> discovered = new LinkedHashMap<>();
         List<String> errors = new ArrayList<>();
         int searches = 0;
         int pagesFetched = 0;
-        for (String query : queries) {
+        int queriesAttempted = 0;
+        boolean quotaLimited = false;
+        for (int offset = 0; offset < Math.min(2, queries.size()); offset++) {
+            String query = queries.get((nextQueryIndex + offset) % queries.size());
+            queriesAttempted++;
             String nextPageToken = null;
             try {
                 for (int page = 0; page < maxPagesPerQuery; page++) {
@@ -82,6 +95,8 @@ public class SearchEngineJobDiscoveryService {
                     }).retrieve().body(JsonNode.class);
                     searches++;
                     pagesFetched++;
+                    String apiError = value(root, "error");
+                    if (!apiError.isBlank()) { errors.add(query + ": " + apiError); quotaLimited = true; break; }
                     JsonNode results = root == null ? null : root.path("jobs_results");
                     if (results != null && results.isArray()) {
                         for (JsonNode item : results) {
@@ -116,16 +131,24 @@ public class SearchEngineJobDiscoveryService {
             } catch (Exception ex) {
                 errors.add(query + ": " + ex.getClass().getSimpleName());
                 LOG.warning("Google Jobs discovery failed for a configured query (" + ex.getClass().getSimpleName() + ").");
+                if (ex instanceof HttpClientErrorException.TooManyRequests) { quotaLimited = true; break; }
             }
+            if (quotaLimited) break;
         }
+        nextQueryIndex = (nextQueryIndex + Math.max(1, queriesAttempted)) % queries.size();
+        if (!discovered.isEmpty()) cachedJobs = List.copyOf(discovered.values());
         status.put("enabled", true);
+        status.put("cacheHit", false);
+        status.put("quotaLimited", quotaLimited);
+        status.put("queriesAttempted", queriesAttempted);
         status.put("searches", searches);
         status.put("pagesFetched", pagesFetched);
         status.put("maxPagesPerQuery", maxPagesPerQuery);
         status.put("configuredQueries", queries.size());
-        status.put("jobs", discovered.size());
+        status.put("jobs", cachedJobs.size());
         status.put("errors", List.copyOf(errors));
-        return List.copyOf(discovered.values());
+        if (quotaLimited) status.put("reason", "SerpApi quota/rate limit reached; cached results retained.");
+        return cachedJobs;
     }
 
     public Map<String, Object> getStatus() {
