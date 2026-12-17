@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}};
 const API_BASE=import.meta.env.VITE_API_BASE_URL || "/api";
@@ -50,6 +50,23 @@ export default function App(){
  const [portalQuery,setPortalQuery]=useState("");
  const [showSuggestions,setShowSuggestions]=useState(false);
  const [matchScoreById,setMatchScoreById]=useState({});
+ const backNavigationRef=useRef(false);
+ useEffect(()=>{
+  const onPopState=(event)=>{
+   const previousTab=event.state?.sfTab;
+   if(previousTab){backNavigationRef.current=true;setTab(previousTab);}
+   else if(tab!=="Home"){backNavigationRef.current=true;setTab("Home");}
+   setSelectedJob(null);
+   setMobileMenuOpen(false);
+  };
+  if(!window.history.state?.sfTab)window.history.replaceState({sfTab:tab},"",window.location.pathname+window.location.search+"#"+encodeURIComponent(tab));
+  window.addEventListener("popstate",onPopState);
+  return()=>window.removeEventListener("popstate",onPopState);
+ },[]);
+ useEffect(()=>{
+  if(backNavigationRef.current){backNavigationRef.current=false;return;}
+  window.history.pushState({sfTab:tab},"",window.location.pathname+window.location.search+"#"+encodeURIComponent(tab));
+ },[tab]);
  useEffect(()=>{
   let active=true,timer;
   const loadPublicJobs=async()=>{
@@ -101,7 +118,7 @@ export default function App(){
    const min=Number(j.minExperience)||0,max=Number(j.maxExperience)||0;
    const knownExperience=min>0||max>0;
    const maxRange=Number(j.maxExperience)|| (min>0?15:0);
-   const expOk=experienceFilter==="All"||(experienceFilter==="unknown"?!knownExperience:experienceFilter==="0-2"?knownExperience&&min<=2&&maxRange>=0:experienceFilter==="2-5"?knownExperience&&maxRange>=2&&min<=5:maxRange>=5);
+   const expOk=experienceFilter==="All"||(experienceFilter==="unknown"?!knownExperience:!knownExperience?true:experienceFilter==="0-2"?min<=2&&maxRange>=0:experienceFilter==="2-5"?maxRange>=2&&min<=5:maxRange>=5);
    const scoreOk=Number(minScore)===0||(j.score!==null&&j.score>=Number(minScore));
    const location=(j.location||"").toLowerCase();
    const countryOk=locationFilter==="All"||(locationFilter==="India"&&(!location||location==="not specified"))||(locationFilter==="India"?/india|\bremote\b|andhra pradesh|arunachal pradesh|assam|bihar|chhattisgarh|goa|gujarat|haryana|himachal pradesh|jharkhand|karnataka|kerala|madhya pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|punjab|rajasthan|sikkim|tamil nadu|telangana|tripura|uttar pradesh|uttarakhand|west bengal|delhi|jammu|ladakh|puducherry|chandigarh/i.test(location):location.includes(locationFilter.toLowerCase()));
