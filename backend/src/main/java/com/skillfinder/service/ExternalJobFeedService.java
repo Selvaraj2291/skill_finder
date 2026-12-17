@@ -183,7 +183,9 @@ public class ExternalJobFeedService {
                         sourceCounts.merge("SmartRecruiters:" + company, 1, Integer::sum);
                     }
                     if (items.size() < 100) break;
-                } catch (Exception ignored) {
+                } catch (Exception ex) {
+                    sourceErrors.put("SmartRecruiters:" + company, ex.toString());
+                    LOG.warning("SmartRecruiters " + company + " offset " + pageOffset + ": " + ex.getMessage());
                     break; // A failed page must not prevent other employers from loading.
                 }
             }
