@@ -77,4 +77,13 @@ class JobServiceTest {
         when(feeds.getJobs()).thenReturn(List.of(job(12L, "Employer", "India")));
         assertEquals(1, jobs.search(null, null, null, null, null).size());
     }
+    @Test
+    void workModeFilterIgnoresJobsWithMissingWorkModeInsteadOfFailing() {
+        Job missingMode = new Job(13L, "Java Engineer", "Employer", "Verified live listing",
+                "India", null, 0, 0, "Not disclosed", "Full-time", "Recently",
+                List.of("Java"), "IT", "https://example.com/jobs/13");
+        when(feeds.getJobs()).thenReturn(List.of(missingMode));
+        assertEquals(0, jobs.search(null, null, null, "Remote", null).size());
+    }
+
 }
