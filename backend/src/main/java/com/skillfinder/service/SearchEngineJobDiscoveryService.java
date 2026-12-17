@@ -96,7 +96,7 @@ public class SearchEngineJobDiscoveryService {
                     searches++;
                     pagesFetched++;
                     String apiError = value(root, "error");
-                    if (!apiError.isBlank()) { errors.add(query + ": " + apiError); quotaLimited = true; break; }
+                    if (!apiError.isBlank()) { errors.add(query + ": " + apiError); String lower = apiError.toLowerCase(Locale.ROOT); quotaLimited = lower.contains("quota") || lower.contains("rate limit") || lower.contains("too many requests") || lower.contains("run out of searches"); if (quotaLimited) break; }
                     JsonNode results = root == null ? null : root.path("jobs_results");
                     if (results != null && results.isArray()) {
                         for (JsonNode item : results) {
