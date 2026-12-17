@@ -130,32 +130,42 @@ public class ExternalJobFeedService {
 
     private void fetchSmartRecruiters(Map<Long, Job> unique) {
         for (String company : smartRecruitersCompanies) {
-            try {
-                JsonNode root = http.get().uri(uriBuilder -> uriBuilder
-                        .scheme("https").host("api.smartrecruiters.com")
-                        .path("/v1/companies/{company}/postings")
-                        .queryParam("limit", 100).queryParam("offset", 0)
-                        .queryParam("destination", "PUBLIC").build(company))
-                        .retrieve().body(JsonNode.class);
-                JsonNode items = root == null ? null : root.path("content");
-                if (items != null && items.isArray()) for (JsonNode item : items) {
-                    String title = text(item, "name");
-                    if (title.isBlank()) title = text(item, "title");
-                    String id = text(item, "id");
-                    String url = text(item, "applyUrl");
-                    if (!validJobUrl(url) && !id.isBlank())
-                        url = "https://jobs.smartrecruiters.com/" + company + "/" + id;
-                    if (title.isBlank() || !validJobUrl(url)) continue;
-                    String location = text(item, "location", "city");
-                    if (location.isBlank()) location = text(item, "location", "region");
-                    if (location.isBlank()) location = text(item, "location", "country");
-                    if (location.isBlank()) location = "Not specified";
-                    String description = text(item, "jobAd", "sections", "jobDescription", "text");
-                    String mode = extractWorkMode(description);
-                    add(unique, "smartrecruiters:" + company + ":" + id, title, displayName(company),
-                            location, description, mode, posted(text(item, "releasedDate")), url);
+            // SmartRecruiters supports at most 100 postings per page. Bound pagination
+            // to protect refresh cycles while covering larger employer boards.
+            for (int offset = 0; offset < 1000; offset += 100) {
+                try {
+                    final int pageOffset = offset;
+                    JsonNode root = http.get().uri(uriBuilder -> uriBuilder
+                            .scheme("https").host("api.smartrecruiters.com")
+                            .path("/v1/companies/{company}/postings")
+                            .queryParam("limit", 100).queryParam("offset", pageOffset)
+                            .queryParam("destination", "PUBLIC").build(company))
+                            .retrieve().body(JsonNode.class);
+                    JsonNode items = root == null ? null : root.path("content");
+                    if (items == null || !items.isArray() || items.isEmpty()) break;
+                    for (JsonNode item : items) {
+                        String title = text(item, "name");
+                        if (title.isBlank()) title = text(item, "title");
+                        String id = text(item, "id");
+                        String url = text(item, "applyUrl");
+                        if (!validJobUrl(url) && !id.isBlank())
+                            url = "https://jobs.smartrecruiters.com/" + company + "/" + id;
+                        if (title.isBlank() || !validJobUrl(url)) continue;
+                        String location = text(item, "location", "city");
+                        if (location.isBlank()) location = text(item, "location", "region");
+                        if (location.isBlank()) location = text(item, "location", "country");
+                        if (location.isBlank()) location = "Not specified";
+                        String description = text(item, "jobAd", "sections", "jobDescription", "text");
+                        String mode = text(item, "location", "remote") ;
+                        if (mode.isBlank()) mode = extractWorkMode(description);
+                        add(unique, "smartrecruiters:" + company + ":" + id, title, displayName(company),
+                                location, description, mode, posted(text(item, "releasedDate")), url);
+                    }
+                    if (items.size() < 100) break;
+                } catch (Exception ignored) {
+                    break; // A failed page must not prevent other employers from loading.
                 }
-            } catch (Exception ignored) { }
+            }
         }
     }
 
@@ -166,8 +176,13 @@ public class ExternalJobFeedService {
         List<String> skills = extractSkills(description);
         String actualMode = mode == null || mode.isBlank() ? "Not specified" : mode;
         if (actualMode.equalsIgnoreCase("Not specified")) actualMode = extractWorkMode(description);
-        unique.putIfAbsent(id, new Job(id, title, company, "Verified live listing",
-                normalizeLocation(rawLocation), actualMode, experience[0], experience[1],
+        String normalizedLocation = normalizeLocation(rawLocation);
+        String duplicateKey = normalize(company) + "|" + normalize(title) + "|" + normalize(normalizedLocation);
+        boolean duplicate = unique.values().stream().anyMatch(existing ->
+                (normalize(existing.company()) + "|" + normalize(existing.title()) + "|" +
+                        normalize(existing.location())).equals(duplicateKey));
+        if (!duplicate) unique.putIfAbsent(id, new Job(id, title, company, "Verified live listing",
+                normalizedLocation, actualMode, experience[0], experience[1],
                 "Not disclosed", "Not specified", date, skills, "Not specified", url));
     }
 
@@ -201,6 +216,11 @@ public class ExternalJobFeedService {
                 Map.entry("thiruvananthapuram", "Thiruvananthapuram"));
         for (var city : cities.entrySet()) if (lower.contains(city.getKey())) return value + ", India";
         return value;
+    }
+
+    private String normalize(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", " ").trim().replaceAll("\\s+", " ");
     }
 
     private String displayName(String slug) {
