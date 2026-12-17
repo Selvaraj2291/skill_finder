@@ -44,3 +44,6 @@
 @media(max-width:620px){.portal-grid{grid-template-columns:1fr}.portal-card{padding:12px}.selected-employer{align-items:flex-start;flex-direction:column}.portal-search{width:100%}}
 
 .search-hint{font-size:11px;color:#839087;margin:7px 3px 0}.clear-search{margin-top:7px;border:0;background:transparent;color:#477b4a;font-size:12px;font-weight:700;padding:5px}.suggestions button span{display:block}.suggestions button b{display:block}.search-wrap{position:relative;z-index:5}.suggestions{z-index:30}
+
+/* Mobile profile form sizing: prevent native controls from overflowing cards. */
+.profile,.profile label{min-width:0;width:100%;box-sizing:border-box}.profile input,.profile textarea,.profile select{box-sizing:border-box;width:100%;max-width:100%;min-width:0}.profile textarea{resize:vertical;max-width:100%}.profile .resume-upload-label input[type=file]{font-size:13px;max-width:100%;overflow:hidden}.resume-upload-label{display:grid;gap:8px}.resume-saved{min-width:0;overflow-wrap:anywhere}
