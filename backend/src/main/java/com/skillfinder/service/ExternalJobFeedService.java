@@ -3,6 +3,10 @@ package com.skillfinder.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.skillfinder.model.Job;
+import com.skillfinder.entity.JobFeedSnapshotEntity;
+import com.skillfinder.repository.JobFeedSnapshotRepository;
+import com.fasterxml.jackson.core.type.TypeReference;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -22,6 +26,7 @@ import java.util.logging.Logger;
 public class ExternalJobFeedService {
     private final RestClient http = RestClient.builder().build();
     private final ObjectMapper json = new ObjectMapper();
+    private final JobFeedSnapshotRepository snapshotRepository;
     private final List<String> greenhouseBoards;
     private final List<String> leverSites;
     private final List<String> ashbyBoards;
@@ -43,7 +48,9 @@ public class ExternalJobFeedService {
             @Value("${app.jobs.recruitee-boards:}") String recruitee,
             @Value("${app.jobs.breezy-boards:}") String breezy,
             @Value("${app.jobs.pinpoint-boards:}") String pinpoint,
-            @Value("${app.jobs.workday-sites:}") String workday) {
+            @Value("${app.jobs.workday-sites:}") String workday,
+            JobFeedSnapshotRepository snapshotRepository) {
+        this.snapshotRepository = snapshotRepository;
         greenhouseBoards = parseSlugs(greenhouse);
         leverSites = parseSlugs(lever);
         ashbyBoards = parseSlugs(ashby);
@@ -75,6 +82,38 @@ public class ExternalJobFeedService {
                 .distinct().toList();
     }
 
+    @PostConstruct
+    public void loadPersistedSnapshot() {
+        try {
+            snapshotRepository.findById("live").ifPresent(snapshot -> {
+                try {
+                    List<Job> restored = json.readValue(snapshot.getJobsJson(), new TypeReference<List<Job>>() {});
+                    if (restored != null && !restored.isEmpty()) {
+                        cache.set(List.copyOf(restored));
+                        LOG.info("Restored " + restored.size() + " jobs from the last persisted feed snapshot.");
+                    }
+                } catch (Exception ex) {
+                    LOG.warning("Could not restore the persisted job feed snapshot: " + ex.getMessage());
+                }
+            });
+        } catch (Exception ex) {
+            LOG.warning("Could not read the persisted job feed snapshot: " + ex.getMessage());
+        }
+    }
+
+    private void persistSnapshot(List<Job> jobs) {
+        try {
+            String payload = json.writeValueAsString(jobs);
+            JobFeedSnapshotEntity snapshot = snapshotRepository.findById("live")
+                    .orElseGet(() -> new JobFeedSnapshotEntity("live", payload, Instant.now()));
+            snapshot.setJobsJson(payload);
+            snapshot.setUpdatedAt(Instant.now());
+            snapshotRepository.save(snapshot);
+        } catch (Exception ex) {
+            LOG.warning("Could not persist the latest job feed snapshot: " + ex.getMessage());
+        }
+    }
+
     @Scheduled(fixedDelayString = "${app.jobs.refresh-ms:1800000}",
             initialDelayString = "${app.jobs.initial-delay-ms:60000}")
     public void refresh() {
@@ -92,6 +131,7 @@ public class ExternalJobFeedService {
             return;
         }
         cache.set(refreshedJobs);
+        if (!refreshedJobs.isEmpty()) persistSnapshot(refreshedJobs);
         LOG.info("Job feed refresh: " + refreshedJobs.size() + " unique jobs; sources=" + sourceCounts + "; errors=" + sourceErrors.keySet());
     }
 
