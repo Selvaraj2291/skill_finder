@@ -1,0 +1,180 @@
+package com.skillfinder.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.skillfinder.model.Job;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Logger;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import java.time.Duration;
+
+/**
+ * Optional search-engine discovery source. It uses the documented SerpApi
+ * Google Jobs engine; it does not scrape search pages or bypass access controls.
+ */
+@Service
+public class SearchEngineJobDiscoveryService {
+    private static final Logger LOG = Logger.getLogger(SearchEngineJobDiscoveryService.class.getName());
+    private final RestClient http = buildHttpClient();
+    private final String apiKey;
+    private final List<String> queries;
+    private final Map<String, Object> status = new ConcurrentHashMap<>();
+
+    private RestClient buildHttpClient() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(5));
+        factory.setReadTimeout(Duration.ofSeconds(15));
+        return RestClient.builder().requestFactory(factory).build();
+    }
+
+    public SearchEngineJobDiscoveryService(
+            @Value("${app.jobs.serpapi-key:}") String apiKey,
+            @Value("${app.jobs.discovery-queries:}") String configuredQueries) {
+        this.apiKey = apiKey == null ? "" : apiKey.trim();
+        this.queries = configuredQueries == null || configuredQueries.isBlank()
+                ? List.of() : Arrays.stream(configuredQueries.split("\\|"))
+                .map(String::trim).filter(q -> !q.isBlank()).distinct().limit(12).toList();
+    }
+
+    public List<Job> discover() {
+        status.clear();
+        if (apiKey.isBlank() || queries.isEmpty()) {
+            status.put("enabled", false);
+            status.put("reason", apiKey.isBlank() ? "SERPAPI_API_KEY is not configured" : "No discovery queries configured");
+            status.put("jobs", 0);
+            return List.of();
+        }
+
+        Map<String, Job> discovered = new LinkedHashMap<>();
+        List<String> errors = new ArrayList<>();
+        int searches = 0;
+        for (String query : queries) {
+            try {
+                JsonNode root = http.get().uri(uri -> uri
+                        .scheme("https").host("serpapi.com").path("/search.json")
+                        .queryParam("engine", "google_jobs")
+                        .queryParam("q", query)
+                        .queryParam("api_key", apiKey)
+                        .queryParam("hl", "en").queryParam("gl", "in")
+                        .build())
+                        .retrieve().body(JsonNode.class);
+                searches++;
+                JsonNode results = root == null ? null : root.path("jobs_results");
+                if (results == null || !results.isArray()) continue;
+                for (JsonNode item : results) {
+                    String title = value(item, "title");
+                    String company = value(item, "company_name");
+                    String location = value(item, "location");
+                    String description = value(item, "description");
+                    String applyUrl = firstApplyUrl(item);
+                    if (title.isBlank() || company.isBlank() || applyUrl.isBlank()) continue;
+
+                    String providerId = value(item, "job_id");
+                    String identity = providerId.isBlank()
+                            ? normalize(company) + "|" + normalize(title) + "|" + normalize(location) + "|" + applyUrl
+                            : providerId;
+                    String key = "google-jobs:" + identity;
+                    String posted = normalizePostedDate(item.path("detected_extensions").path("posted_at").asText(""));
+                    String mode = value(item.path("detected_extensions"), "work_from_home")
+                            .equalsIgnoreCase("true") ? "Remote" : "Not specified";
+                    List<String> skills = extractSkills(title + " " + description);
+                    Job job = new Job(stableId(key), title, company, "Search engine listing",
+                            location.isBlank() ? "Not specified" : location, mode,
+                            0, 0, "Not disclosed", "Not specified", posted, skills,
+                            "Not specified", applyUrl);
+                    discovered.putIfAbsent(normalize(company) + "|" + normalize(title) + "|" +
+                            normalize(location), job);
+                }
+            } catch (Exception ex) {
+                errors.add(query + ": " + ex.getClass().getSimpleName());
+                LOG.warning("Google Jobs discovery failed for a configured query (" + ex.getClass().getSimpleName() + ").");
+            }
+        }
+        status.put("enabled", true);
+        status.put("searches", searches);
+        status.put("configuredQueries", queries.size());
+        status.put("jobs", discovered.size());
+        status.put("errors", List.copyOf(errors));
+        return List.copyOf(discovered.values());
+    }
+
+    public Map<String, Object> getStatus() {
+        return Map.copyOf(status.isEmpty() ? Map.of("enabled", false, "jobs", 0) : status);
+    }
+
+    private String firstApplyUrl(JsonNode item) {
+        JsonNode options = item.path("apply_options");
+        if (options.isArray()) {
+            for (JsonNode option : options) {
+                String link = value(option, "link");
+                if (validHttpsUrl(link)) return link;
+            }
+        }
+        JsonNode related = item.path("related_links");
+        if (related.isArray()) {
+            for (JsonNode link : related) {
+                String url = value(link, "link");
+                if (validHttpsUrl(url)) return url;
+            }
+        }
+        return "";
+    }
+
+    private boolean validHttpsUrl(String value) {
+        return value != null && value.matches("https://[^\\s]+");
+    }
+
+    private String value(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.path(field);
+        return value == null || value.isMissingNode() || value.isNull() ? "" : value.asText("").trim();
+    }
+
+    private String normalizePostedDate(String raw) {
+        if (raw == null || raw.isBlank()) return "Not specified";
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        if (value.contains("today") || value.contains("just posted")) return today.toString();
+        if (value.contains("yesterday")) return today.minusDays(1).toString();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(\\d+)\\+?\\s*(hour|day|week|month)s?\\s+ago").matcher(value);
+        if (matcher.find()) {
+            long amount = Long.parseLong(matcher.group(1));
+            long days = switch (matcher.group(2)) {
+                case "hour" -> 0; case "week" -> amount * 7; case "month" -> amount * 30; default -> amount;
+            };
+            return today.minusDays(days).toString();
+        }
+        return "Not specified";
+    }
+
+    private List<String> extractSkills(String text) {
+        String value = text == null ? "" : text.toLowerCase(Locale.ROOT);
+        return List.of("Java", "Spring Boot", "Spring", "Hibernate", "SQL", "React",
+                        "JavaScript", "Python", "AWS", "Azure", "Docker", "Kubernetes",
+                        "Microservices", "Kafka", "REST API", "JUnit", "PostgreSQL")
+                .stream().filter(skill -> value.contains(skill.toLowerCase(Locale.ROOT))).toList();
+    }
+
+    private String normalize(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
+    }
+
+    private long stableId(String key) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
+            long result = 0;
+            for (int i = 0; i < 8; i++) result = (result << 8) | (hash[i] & 255L);
+            return result & Long.MAX_VALUE;
+        } catch (Exception ex) {
+            return (long) key.hashCode() & 0x7fffffffL;
+        }
+    }
+}
