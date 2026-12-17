@@ -27,6 +27,8 @@ public class ExternalJobFeedService {
     private final List<String> ashbyBoards;
     private final List<String> smartRecruitersCompanies;
     private final List<String> workableBoards, recruiteeBoards, breezyBoards, pinpointBoards;
+    private final List<WorkdayBoard> workdayBoards;
+    private record WorkdayBoard(String company, String host, String tenant, String site) {}
     private final AtomicReference<List<Job>> cache = new AtomicReference<>(List.of());
     private static final Logger LOG = Logger.getLogger(ExternalJobFeedService.class.getName());
     private final Map<String,Integer> sourceCounts = new ConcurrentHashMap<>();
@@ -40,13 +42,30 @@ public class ExternalJobFeedService {
             @Value("${app.jobs.workable-boards:}") String workable,
             @Value("${app.jobs.recruitee-boards:}") String recruitee,
             @Value("${app.jobs.breezy-boards:}") String breezy,
-            @Value("${app.jobs.pinpoint-boards:}") String pinpoint) {
+            @Value("${app.jobs.pinpoint-boards:}") String pinpoint,
+            @Value("${app.jobs.workday-sites:}") String workday) {
         greenhouseBoards = parseSlugs(greenhouse);
         leverSites = parseSlugs(lever);
         ashbyBoards = parseSlugs(ashby);
         smartRecruitersCompanies = parseSlugs(smartRecruiters);
         workableBoards=parseSlugs(workable); recruiteeBoards=parseSlugs(recruitee);
         breezyBoards=parseSlugs(breezy); pinpointBoards=parseSlugs(pinpoint);
+        workdayBoards = parseWorkdayBoards(workday);
+    }
+
+    private List<WorkdayBoard> parseWorkdayBoards(String value) {
+        if (value == null || value.isBlank()) return List.of();
+        List<WorkdayBoard> boards = new ArrayList<>();
+        for (String entry : value.split(";")) {
+            String[] parts = entry.trim().split("\\|", -1);
+            if (parts.length != 4) continue;
+            String company = parts[0].trim(), host = parts[1].trim().toLowerCase(Locale.ROOT);
+            String tenant = parts[2].trim(), site = parts[3].trim();
+            if (!company.isBlank() && host.matches("[a-z0-9.-]+") &&
+                    tenant.matches("[A-Za-z0-9_-]{1,80}") && site.matches("[A-Za-z0-9_-]{1,80}"))
+                boards.add(new WorkdayBoard(company, host, tenant, site));
+        }
+        return List.copyOf(boards);
     }
 
     private List<String> parseSlugs(String value) {
@@ -65,7 +84,7 @@ public class ExternalJobFeedService {
         fetchLever(unique);
         fetchAshby(unique);
         fetchSmartRecruiters(unique);
-        fetchWorkable(unique); fetchRecruitee(unique); fetchBreezy(unique); fetchPinpoint(unique);
+        fetchWorkable(unique); fetchRecruitee(unique); fetchBreezy(unique); fetchPinpoint(unique); fetchWorkday(unique);
         cache.set(List.copyOf(unique.values()));
         LOG.info("Job feed refresh: " + unique.size() + " unique jobs; sources=" + sourceCounts + "; errors=" + sourceErrors.keySet());
     }
@@ -192,8 +211,42 @@ public class ExternalJobFeedService {
         }
     }
 
-    public Map<String,Object> getFeedStatus() { return Map.of("jobCount", cache.get().size(), "sourceCounts", new TreeMap<>(sourceCounts), "errors", new TreeMap<>(sourceErrors), "configuredBoards", Map.of("Greenhouse",greenhouseBoards.size(),"Lever",leverSites.size(),"Ashby",ashbyBoards.size(),"SmartRecruiters",smartRecruitersCompanies.size(),"Workable",workableBoards.size(),"Recruitee",recruiteeBoards.size(),"Breezy",breezyBoards.size(),"Pinpoint",pinpointBoards.size())); }
+    public Map<String,Object> getFeedStatus() { return Map.of("jobCount", cache.get().size(), "sourceCounts", new TreeMap<>(sourceCounts), "errors", new TreeMap<>(sourceErrors), "configuredBoards", Map.of("Greenhouse",greenhouseBoards.size(),"Lever",leverSites.size(),"Ashby",ashbyBoards.size(),"SmartRecruiters",smartRecruitersCompanies.size(),"Workable",workableBoards.size(),"Recruitee",recruiteeBoards.size(),"Breezy",breezyBoards.size(),"Pinpoint",pinpointBoards.size(),"Workday",workdayBoards.size())); }
 
+
+    private void fetchWorkday(Map<Long, Job> unique) {
+        for (WorkdayBoard board : workdayBoards) {
+            try {
+                for (int offset = 0; offset < 1000; offset += 20) {
+                    Map<String,Object> request = Map.of(
+                            "appliedFacets", Map.of(), "limit", 20, "offset", offset, "searchText", "");
+                    JsonNode root = http.post()
+                            .uri("https://" + board.host() + "/wday/cxs/" + board.tenant() + "/" + board.site() + "/jobs")
+                            .header("Content-Type", "application/json")
+                            .body(request).retrieve().body(JsonNode.class);
+                    JsonNode items = root == null ? null : root.path("jobPostings");
+                    if (items == null || !items.isArray() || items.isEmpty()) break;
+                    for (JsonNode item : items) {
+                        String title = text(item, "title");
+                        String externalPath = text(item, "externalPath");
+                        if (title.isBlank() || externalPath.isBlank()) continue;
+                        String url = "https://" + board.host() + "/" + board.site() + "/" +
+                                externalPath.replaceFirst("^/+", "");
+                        String location = text(item, "locationsText");
+                        if (location.isBlank()) location = "Not specified";
+                        String postedDate = text(item, "postedOn");
+                        add(unique, "workday:" + board.tenant() + ":" + board.site() + ":" + externalPath,
+                                title, board.company(), location, "", "Not specified", posted(postedDate), url);
+                        sourceCounts.merge("Workday:" + board.company(), 1, Integer::sum);
+                    }
+                    if (items.size() < 20) break;
+                }
+            } catch (Exception ex) {
+                sourceErrors.put("Workday:" + board.company(), ex.toString());
+                LOG.warning("Workday " + board.company() + ": " + ex.getMessage());
+            }
+        }
+    }
 
     private void fetchWorkable(Map<Long,Job> unique) {
         for(String board:workableBoards) try {
