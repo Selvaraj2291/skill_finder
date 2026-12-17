@@ -16,7 +16,7 @@ public class JobService {
    .filter(j->company==null||company.isBlank()||j.company()!=null&&j.company().trim().equalsIgnoreCase(company.trim()))
    .filter(j->location==null||location.isBlank()||j.location()!=null&&j.location().toLowerCase(Locale.ROOT).contains(location.trim().toLowerCase(Locale.ROOT)))
    .filter(j->query==null||query.isBlank()||(Objects.toString(j.title(),"")+" "+Objects.toString(j.company(),"")+" "+Objects.toString(j.skills(),"")).toLowerCase(Locale.ROOT).contains(query.trim().toLowerCase(Locale.ROOT)))
-   .filter(j->workMode==null||workMode.isBlank()||j.workMode().equalsIgnoreCase(workMode))
+   .filter(j->workMode==null||workMode.isBlank()||j.workMode()!=null&&j.workMode().equalsIgnoreCase(workMode))
    .toList();
  }
  private boolean postedWithinWindow(String value, LocalDate cutoff, LocalDate today) {
