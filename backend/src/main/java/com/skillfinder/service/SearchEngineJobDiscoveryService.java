@@ -43,7 +43,7 @@ public class SearchEngineJobDiscoveryService {
     public SearchEngineJobDiscoveryService(
             @Value("${app.jobs.serpapi-key:}") String apiKey,
             @Value("${app.jobs.discovery-queries:}") String configuredQueries,
-            @Value("${app.jobs.discovery-pages-per-query:2}") int configuredMaxPages) {
+            @Value("${app.jobs.discovery-pages-per-query:1}") int configuredMaxPages) {
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.queries = configuredQueries == null || configuredQueries.isBlank()
                 ? List.of() : Arrays.stream(configuredQueries.split("\\|"))
