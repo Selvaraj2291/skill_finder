@@ -4,6 +4,8 @@ import com.skillfinder.model.Job;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
@@ -60,5 +62,19 @@ class JobServiceTest {
         ));
 
         assertEquals(1, jobs.search(null, null, "  JAVA  ", null, null).size());
+    }
+    @Test
+    void excludesKnownPostingsOlderThanThirtyDays() {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        Job recent = new Job(10L, "Java Engineer", "Recent Co", "Verified live listing", "India", "Remote", 0, 0, "Not disclosed", "Full-time", today.minusDays(20).toString(), List.of("Java"), "IT", "https://example.com/recent");
+        Job old = new Job(11L, "Java Engineer", "Old Co", "Verified live listing", "India", "Remote", 0, 0, "Not disclosed", "Full-time", today.minusDays(45).toString(), List.of("Java"), "IT", "https://example.com/old");
+        when(feeds.getJobs()).thenReturn(List.of(recent, old));
+        assertEquals(List.of(recent), jobs.search(null, null, null, null, null));
+    }
+
+    @Test
+    void keepsLiveEmployerListingsWhenPostingDateIsNotProvided() {
+        when(feeds.getJobs()).thenReturn(List.of(job(12L, "Employer", "India")));
+        assertEquals(1, jobs.search(null, null, null, null, null).size());
     }
 }
