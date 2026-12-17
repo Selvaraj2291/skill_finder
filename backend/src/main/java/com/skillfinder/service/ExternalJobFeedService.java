@@ -21,6 +21,12 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.ConcurrentHashMap;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
+import java.io.StringReader;
 import java.util.logging.Logger;
 
 @Service
@@ -32,7 +38,7 @@ public class ExternalJobFeedService {
     private final List<String> leverSites;
     private final List<String> ashbyBoards;
     private final List<String> smartRecruitersCompanies;
-    private final List<String> workableBoards, recruiteeBoards, breezyBoards, pinpointBoards;
+    private final List<String> workableBoards, recruiteeBoards, breezyBoards, pinpointBoards, personioBoards, teamtailorBoards;
     private final List<WorkdayBoard> workdayBoards;
     private record WorkdayBoard(String company, String host, String tenant, String site) {}
     private final AtomicReference<List<Job>> cache = new AtomicReference<>(List.of());
@@ -49,6 +55,8 @@ public class ExternalJobFeedService {
             @Value("${app.jobs.recruitee-boards:}") String recruitee,
             @Value("${app.jobs.breezy-boards:}") String breezy,
             @Value("${app.jobs.pinpoint-boards:}") String pinpoint,
+            @Value("${app.jobs.personio-boards:}") String personio,
+            @Value("${app.jobs.teamtailor-boards:}") String teamtailor,
             @Value("${app.jobs.workday-sites:}") String workday,
             JobFeedSnapshotRepository snapshotRepository) {
         this.snapshotRepository = snapshotRepository;
@@ -58,6 +66,7 @@ public class ExternalJobFeedService {
         smartRecruitersCompanies = parseSlugs(smartRecruiters);
         workableBoards=parseSlugs(workable); recruiteeBoards=parseSlugs(recruitee);
         breezyBoards=parseSlugs(breezy); pinpointBoards=parseSlugs(pinpoint);
+        personioBoards=parseSlugs(personio); teamtailorBoards=parseSlugs(teamtailor);
         workdayBoards = parseWorkdayBoards(workday);
     }
 
@@ -124,7 +133,7 @@ public class ExternalJobFeedService {
         fetchLever(unique);
         fetchAshby(unique);
         fetchSmartRecruiters(unique);
-        fetchWorkable(unique); fetchRecruitee(unique); fetchBreezy(unique); fetchPinpoint(unique); fetchWorkday(unique);
+        fetchWorkable(unique); fetchRecruitee(unique); fetchBreezy(unique); fetchPinpoint(unique); fetchPersonio(unique); fetchTeamtailor(unique); fetchWorkday(unique);
         List<Job> refreshedJobs = List.copyOf(unique.values());
         if (refreshedJobs.isEmpty() && !cache.get().isEmpty()) {
             LOG.warning("Job feed refresh returned zero jobs; retaining " + cache.get().size()
@@ -258,7 +267,7 @@ public class ExternalJobFeedService {
         }
     }
 
-    public Map<String,Object> getFeedStatus() { return Map.of("jobCount", cache.get().size(), "sourceCounts", new TreeMap<>(sourceCounts), "errors", new TreeMap<>(sourceErrors), "configuredBoards", Map.of("Greenhouse",greenhouseBoards.size(),"Lever",leverSites.size(),"Ashby",ashbyBoards.size(),"SmartRecruiters",smartRecruitersCompanies.size(),"Workable",workableBoards.size(),"Recruitee",recruiteeBoards.size(),"Breezy",breezyBoards.size(),"Pinpoint",pinpointBoards.size(),"Workday",workdayBoards.size())); }
+    public Map<String,Object> getFeedStatus() { return Map.of("jobCount", cache.get().size(), "sourceCounts", new TreeMap<>(sourceCounts), "errors", new TreeMap<>(sourceErrors), "configuredBoards", Map.of("Greenhouse",greenhouseBoards.size(),"Lever",leverSites.size(),"Ashby",ashbyBoards.size(),"SmartRecruiters",smartRecruitersCompanies.size(),"Workable",workableBoards.size(),"Recruitee",recruiteeBoards.size(),"Breezy",breezyBoards.size(),"Pinpoint",pinpointBoards.size(),"Personio",personioBoards.size(),"Teamtailor",teamtailorBoards.size(),"Workday",workdayBoards.size())); }
 
 
     private void fetchWorkday(Map<Long, Job> unique) {
@@ -357,6 +366,73 @@ public class ExternalJobFeedService {
                 sourceCounts.merge("Pinpoint:"+board,1,Integer::sum);
             }
         } catch(Exception ex) { sourceErrors.put("Pinpoint:"+board,ex.toString()); LOG.warning("Pinpoint "+board+": "+ex.getMessage()); }
+    }
+
+
+    // Personio exposes a public XML feed on employer career sites. Parse with
+    // external entities and DTD processing disabled to avoid XXE vulnerabilities.
+    private void fetchPersonio(Map<Long,Job> unique) {
+        for (String board : personioBoards) {
+            try {
+                String xml = http.get().uri("https://{board}.jobs.personio.de/xml?language=en", board)
+                        .retrieve().body(String.class);
+                if (xml == null || xml.isBlank()) continue;
+                DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+                factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+                factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+                factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+                factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+                factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+                factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+                var builder = factory.newDocumentBuilder();
+                var document = builder.parse(new InputSource(new StringReader(xml)));
+                NodeList positions = document.getElementsByTagName("position");
+                for (int i=0;i<positions.getLength();i++) {
+                    Element position=(Element)positions.item(i);
+                    String id=xmlText(position,"id"), title=xmlText(position,"name");
+                    if(title.isBlank()||id.isBlank()) continue;
+                    String location=xmlText(position,"office");
+                    String description=xmlText(position,"jobDescriptions");
+                    String url="https://"+board+".jobs.personio.de/job/"+id;
+                    add(unique,"personio:"+board+":"+id,title,displayName(board),location,description,
+                            "Not specified",posted(xmlText(position,"createdAt")),url);
+                    sourceCounts.merge("Personio:"+board,1,Integer::sum);
+                }
+            } catch(Exception ex) { sourceErrors.put("Personio:"+board,ex.toString()); LOG.warning("Personio "+board+": "+ex.getMessage()); }
+        }
+    }
+
+    // Teamtailor publishes a public RSS feed for many employer career sites.
+    private void fetchTeamtailor(Map<Long,Job> unique) {
+        for (String board : teamtailorBoards) {
+            try {
+                String xml=http.get().uri("https://{board}.teamtailor.com/jobs.rss",board)
+                        .retrieve().body(String.class);
+                if(xml==null||xml.isBlank()) continue;
+                DocumentBuilderFactory factory=DocumentBuilderFactory.newInstance();
+                factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);
+                factory.setFeature("http://xml.org/sax/features/external-general-entities",false);
+                factory.setFeature("http://xml.org/sax/features/external-parameter-entities",false);
+                factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD,"");
+                factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA,"");
+                var document=factory.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));
+                NodeList items=document.getElementsByTagName("item");
+                for(int i=0;i<items.getLength();i++) {
+                    Element item=(Element)items.item(i);
+                    String title=xmlText(item,"title"),url=xmlText(item,"link"),description=xmlText(item,"description");
+                    if(title.isBlank()||!validJobUrl(url)) continue;
+                    String id=url.substring(url.lastIndexOf('/')+1);
+                    add(unique,"teamtailor:"+board+":"+id,title,displayName(board),"Not specified",
+                            description,"Not specified",posted(xmlText(item,"pubDate")),url);
+                    sourceCounts.merge("Teamtailor:"+board,1,Integer::sum);
+                }
+            } catch(Exception ex) { sourceErrors.put("Teamtailor:"+board,ex.toString()); LOG.warning("Teamtailor "+board+": "+ex.getMessage()); }
+        }
+    }
+
+    private String xmlText(Element parent,String tag) {
+        NodeList nodes=parent.getElementsByTagName(tag);
+        return nodes.getLength()==0?"":nodes.item(0).getTextContent().trim();
     }
 
     private void add(Map<Long, Job> unique, String key, String title, String company,
