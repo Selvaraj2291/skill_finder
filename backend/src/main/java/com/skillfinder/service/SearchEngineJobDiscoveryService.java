@@ -31,7 +31,6 @@ public class SearchEngineJobDiscoveryService {
     private final int maxPagesPerQuery;
     private volatile List<Job> cachedJobs = List.of();
     private volatile long lastAttemptMillis;
-    private int nextQueryIndex;
     private final Map<String, Object> status = new ConcurrentHashMap<>();
 
     private RestClient buildHttpClient() {
@@ -73,8 +72,9 @@ public class SearchEngineJobDiscoveryService {
         int pagesFetched = 0;
         int queriesAttempted = 0;
         boolean quotaLimited = false;
+        int startIndex = (int) ((LocalDate.now(ZoneOffset.UTC).toEpochDay() * 2) % queries.size());
         for (int offset = 0; offset < Math.min(2, queries.size()); offset++) {
-            String query = queries.get((nextQueryIndex + offset) % queries.size());
+            String query = queries.get((startIndex + offset) % queries.size());
             queriesAttempted++;
             String nextPageToken = null;
             try {
@@ -135,7 +135,6 @@ public class SearchEngineJobDiscoveryService {
             }
             if (quotaLimited) break;
         }
-        nextQueryIndex = (nextQueryIndex + Math.max(1, queriesAttempted)) % queries.size();
         if (!discovered.isEmpty()) cachedJobs = List.copyOf(discovered.values());
         status.put("enabled", true);
         status.put("cacheHit", false);
