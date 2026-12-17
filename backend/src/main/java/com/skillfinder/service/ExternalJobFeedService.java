@@ -433,8 +433,10 @@ public class ExternalJobFeedService {
         if (value == null || value.isBlank()) return "Recently";
         try { return DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC).format(Instant.parse(value)); }
         catch (Exception ignored) {
-            try { return value.substring(0, Math.min(10, value.length())); }
-            catch (Exception alsoIgnored) { return "Recently"; }
+            String cleaned = value.trim();
+            if (cleaned.matches("\\d{4}-\\d{2}-\\d{2}.*")) return cleaned.substring(0, 10);
+            if (cleaned.regionMatches(true, 0, "Posted ", 0, 7)) return cleaned.substring(7);
+            return cleaned;
         }
     }
 }
