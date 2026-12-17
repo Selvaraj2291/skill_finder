@@ -423,7 +423,7 @@ public class ExternalJobFeedService {
         if (key.equals("tieto2")) return "Tieto";
         if (key.equals("surveymonkey")) return "SurveyMonkey";
         if (key.equals("cred")) return "CRED";
-        return Arrays.stream(slug.replace('_', ' ').replace('-', ' ').split("\\\\s+"))
+        return Arrays.stream(slug.replace('_', ' ').replace('-', ' ').split("\\s+"))
                 .filter(part -> !part.isBlank())
                 .map(part -> part.substring(0, 1).toUpperCase(Locale.ROOT) + part.substring(1))
                 .collect(java.util.stream.Collectors.joining(" "));
