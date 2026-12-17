@@ -118,7 +118,9 @@ public class ExternalJobFeedService {
                             text(item, "descriptionPlain") + " " + text(item, "compensation", "scrapeableCompensationSalarySummary");
                     String location = text(item, "location");
                     if (location.isBlank()) location = "Not specified";
-                    String mode = item.path("isRemote").asBoolean(false) ? "Remote" : extractWorkMode(description);
+                    String mode = text(item, "workplaceType");
+                    if (mode.isBlank()) mode = item.path("isRemote").asBoolean(false)
+                            ? "Remote" : extractWorkMode(description);
                     String id = text(item, "id");
                     if (id.isBlank()) id = url;
                     add(unique, "ashby:" + board + ":" + id, title, displayName(board),
