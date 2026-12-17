@@ -264,7 +264,7 @@ public class ExternalJobFeedService {
     private void fetchWorkday(Map<Long, Job> unique) {
         for (WorkdayBoard board : workdayBoards) {
             try {
-                for (int offset = 0; offset < 1000; offset += 20) {
+                for (int offset = 0; offset < 100; offset += 20) {
                     Map<String,Object> request = Map.of(
                             "appliedFacets", Map.of(), "limit", 20, "offset", offset, "searchText", "");
                     JsonNode root = http.post()
@@ -287,6 +287,11 @@ public class ExternalJobFeedService {
                         sourceCounts.merge("Workday:" + board.company(), 1, Integer::sum);
                     }
                     if (items.size() < 20) break;
+                    // Bound and pace public Workday pagination to reduce rate-limit challenges.
+                    if (offset < 80) try { Thread.sleep(750); } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
                 }
             } catch (Exception ex) {
                 sourceErrors.put("Workday:" + board.company(), ex.toString());
@@ -409,6 +414,15 @@ public class ExternalJobFeedService {
     }
 
     private String displayName(String slug) {
+        String key = slug == null ? "" : slug.trim().toLowerCase(Locale.ROOT);
+        if (key.equals("gitlab")) return "GitLab";
+        if (key.equals("boschgroup")) return "Bosch";
+        if (key.equals("phonepelimited")) return "PhonePe";
+        if (key.equals("linkedin3")) return "LinkedIn";
+        if (key.equals("nagarro1")) return "Nagarro";
+        if (key.equals("tieto2")) return "Tieto";
+        if (key.equals("surveymonkey")) return "SurveyMonkey";
+        if (key.equals("cred")) return "CRED";
         return Arrays.stream(slug.replace('_', ' ').replace('-', ' ').split("\\s+"))
                 .filter(part -> !part.isBlank())
                 .map(part -> part.substring(0, 1).toUpperCase(Locale.ROOT) + part.substring(1))
