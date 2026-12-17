@@ -15,4 +15,5 @@ public class JobService {
    .toList();
  }
  public List<Job> all(){return search(null,null,null,null,null);}
+ public Map<String,Object> feedStatus(){return liveFeeds.getFeedStatus();}
 }
