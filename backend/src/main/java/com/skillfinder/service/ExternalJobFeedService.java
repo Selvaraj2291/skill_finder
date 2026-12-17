@@ -93,7 +93,7 @@ public class ExternalJobFeedService {
                             description, "Not specified", posted(item.path("updated_at").asText()), url);
                     sourceCounts.merge("Greenhouse:" + board, 1, Integer::sum);
                 }
-            } catch (Exception ignored) { }
+            } catch (Exception ex) { sourceErrors.put("Greenhouse:"+board,ex.toString()); LOG.warning("Greenhouse "+board+": "+ex.getMessage()); }
         }
     }
 
@@ -114,7 +114,7 @@ public class ExternalJobFeedService {
                             description, mode, posted(item.path("createdAt").asText()), url);
                     sourceCounts.merge("Lever:" + site, 1, Integer::sum);
                 }
-            } catch (Exception ignored) { }
+            } catch (Exception ex) { sourceErrors.put("Lever:"+site,ex.toString()); LOG.warning("Lever "+site+": "+ex.getMessage()); }
         }
     }
 
@@ -144,7 +144,7 @@ public class ExternalJobFeedService {
                             location, description, mode, posted(text(item, "publishedAt")), url);
                     sourceCounts.merge("Ashby:" + board, 1, Integer::sum);
                 }
-            } catch (Exception ignored) { }
+            } catch (Exception ex) { sourceErrors.put("Ashby:"+board,ex.toString()); LOG.warning("Ashby "+board+": "+ex.getMessage()); }
         }
     }
 
