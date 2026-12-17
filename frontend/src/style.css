@@ -47,3 +47,15 @@
 
 /* Mobile profile form sizing: prevent native controls from overflowing cards. */
 .profile,.profile label{min-width:0;width:100%;box-sizing:border-box}.profile input,.profile textarea,.profile select{box-sizing:border-box;width:100%;max-width:100%;min-width:0}.profile textarea{resize:vertical;max-width:100%}.profile .resume-upload-label input[type=file]{font-size:13px;max-width:100%;overflow:hidden}.resume-upload-label{display:grid;gap:8px}.resume-saved{min-width:0;overflow-wrap:anywhere}
+
+/* Resume replacement confirmation and upload outcome dialog */
+.resume-dialog-backdrop{z-index:120;position:fixed;inset:0;display:grid;place-items:center;padding:20px;background:rgba(5,18,12,.72);backdrop-filter:blur(3px)}
+.resume-confirm-modal{position:relative;width:min(100%,460px);max-height:calc(100dvh - 40px);overflow:auto;background:#fff;color:#1b342a;border-radius:20px;padding:30px;box-shadow:0 28px 90px #0006;text-align:left;animation:rise-in .2s ease}
+.resume-confirm-modal h2{font-size:23px;line-height:1.2;margin:12px 42px 12px 0;letter-spacing:-.5px}
+.resume-confirm-modal p{font-size:14px;line-height:1.6;color:#6c7b72;overflow-wrap:anywhere}
+.resume-dialog-icon{width:46px;height:46px;display:grid;place-items:center;border-radius:14px;background:#edf5e8;color:#345b35;font-size:23px;font-weight:800}
+.resume-dialog-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:24px}
+.resume-dialog-actions button{min-width:110px}
+.resume-confirm-modal .modal-close{z-index:2}
+.dark .resume-confirm-modal{background:#1b2b24;color:#e6eee8}.dark .resume-confirm-modal p{color:#a7b6ac}.dark .resume-dialog-icon{background:#2c4230;color:#d8f2b6}
+@media(max-width:620px){.resume-confirm-modal{padding:26px 20px;border-radius:18px}.resume-confirm-modal h2{font-size:21px}}
