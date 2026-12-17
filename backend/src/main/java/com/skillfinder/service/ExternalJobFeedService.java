@@ -476,13 +476,21 @@ public class ExternalJobFeedService {
     }
 
     private String posted(String value) {
-        if (value == null || value.isBlank()) return "Recently";
-        try { return DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC).format(Instant.parse(value)); }
-        catch (Exception ignored) {
-            String cleaned = value.trim();
-            if (cleaned.matches("\\d{4}-\\d{2}-\\d{2}.*")) return cleaned.substring(0, 10);
-            if (cleaned.regionMatches(true, 0, "Posted ", 0, 7)) return cleaned.substring(7);
-            return cleaned;
+        if (value == null || value.isBlank()) return "Not specified";
+        String cleaned = value.trim();
+        try { return DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC).format(Instant.parse(cleaned)); } catch (Exception ignored) { }
+        try { return java.time.OffsetDateTime.parse(cleaned).toLocalDate().toString(); } catch (Exception ignored) { }
+        try { return java.time.LocalDate.parse(cleaned.substring(0, 10)).toString(); } catch (Exception ignored) { }
+        String relative = cleaned.replaceFirst("(?i)^posted\\s+", "").trim();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        if (relative.equalsIgnoreCase("today") || relative.equalsIgnoreCase("just posted")) return today.toString();
+        if (relative.equalsIgnoreCase("yesterday")) return today.minusDays(1).toString();
+        java.util.regex.Matcher age = java.util.regex.Pattern.compile("(?i)^(\\d+)\\+?\\s*(day|week|month)s?\\s+ago$").matcher(relative);
+        if (age.matches()) {
+            long amount = Long.parseLong(age.group(1));
+            long days = switch (age.group(2).toLowerCase(Locale.ROOT)) { case "week" -> amount * 7; case "month" -> amount * 30; default -> amount; };
+            return today.minusDays(days).toString();
         }
+        return "Not specified";
     }
 }
