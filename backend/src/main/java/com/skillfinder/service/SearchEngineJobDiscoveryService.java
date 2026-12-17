@@ -1,7 +1,6 @@
 package com.skillfinder.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.skillfinder.model.Job;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -14,6 +13,8 @@ import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import java.time.Duration;
 
 /**
  * Optional search-engine discovery source. It uses the documented SerpApi
@@ -22,11 +23,17 @@ import java.util.logging.Logger;
 @Service
 public class SearchEngineJobDiscoveryService {
     private static final Logger LOG = Logger.getLogger(SearchEngineJobDiscoveryService.class.getName());
-    private final RestClient http = RestClient.builder().build();
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final RestClient http = buildHttpClient();
     private final String apiKey;
     private final List<String> queries;
     private final Map<String, Object> status = new ConcurrentHashMap<>();
+
+    private RestClient buildHttpClient() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(5));
+        factory.setReadTimeout(Duration.ofSeconds(15));
+        return RestClient.builder().requestFactory(factory).build();
+    }
 
     public SearchEngineJobDiscoveryService(
             @Value("${app.jobs.serpapi-key:}") String apiKey,
@@ -88,7 +95,7 @@ public class SearchEngineJobDiscoveryService {
                 }
             } catch (Exception ex) {
                 errors.add(query + ": " + ex.getClass().getSimpleName());
-                LOG.warning("Google Jobs discovery failed for query '" + query + "': " + ex.getMessage());
+                LOG.warning("Google Jobs discovery failed for a configured query (" + ex.getClass().getSimpleName() + ").");
             }
         }
         status.put("enabled", true);
