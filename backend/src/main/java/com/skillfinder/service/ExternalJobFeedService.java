@@ -267,7 +267,7 @@ public class ExternalJobFeedService {
         }
     }
 
-    public Map<String,Object> getFeedStatus() { return Map.of("jobCount", cache.get().size(), "sourceCounts", new TreeMap<>(sourceCounts), "errors", new TreeMap<>(sourceErrors), "configuredBoards", Map.of("Greenhouse",greenhouseBoards.size(),"Lever",leverSites.size(),"Ashby",ashbyBoards.size(),"SmartRecruiters",smartRecruitersCompanies.size(),"Workable",workableBoards.size(),"Recruitee",recruiteeBoards.size(),"Breezy",breezyBoards.size(),"Pinpoint",pinpointBoards.size(),"Personio",personioBoards.size(),"Teamtailor",teamtailorBoards.size(),"Workday",workdayBoards.size())); }
+    public Map<String,Object> getFeedStatus() { return Map.of("jobCount", cache.get().size(), "sourceCounts", new TreeMap<>(sourceCounts), "errors", new TreeMap<>(sourceErrors), "configuredBoards", Map.ofEntries(Map.entry("Greenhouse",greenhouseBoards.size()),Map.entry("Lever",leverSites.size()),Map.entry("Ashby",ashbyBoards.size()),Map.entry("SmartRecruiters",smartRecruitersCompanies.size()),Map.entry("Workable",workableBoards.size()),Map.entry("Recruitee",recruiteeBoards.size()),Map.entry("Breezy",breezyBoards.size()),Map.entry("Pinpoint",pinpointBoards.size()),Map.entry("Personio",personioBoards.size()),Map.entry("Teamtailor",teamtailorBoards.size()),Map.entry("Workday",workdayBoards.size()))); }
 
 
     private void fetchWorkday(Map<Long, Job> unique) {
