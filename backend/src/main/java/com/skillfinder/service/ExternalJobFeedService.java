@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -17,142 +18,287 @@ import java.util.concurrent.atomic.AtomicReference;
 
 @Service
 public class ExternalJobFeedService {
-    private final RestClient http=RestClient.builder().build();
-    private final ObjectMapper json=new ObjectMapper();
+    private final RestClient http = RestClient.builder().build();
+    private final ObjectMapper json = new ObjectMapper();
     private final List<String> greenhouseBoards;
     private final List<String> leverSites;
-    private final AtomicReference<List<Job>> cache=new AtomicReference<>(List.of());
+    private final List<String> ashbyBoards;
+    private final List<String> smartRecruitersCompanies;
+    private final AtomicReference<List<Job>> cache = new AtomicReference<>(List.of());
 
     public ExternalJobFeedService(
-        @Value("${app.jobs.greenhouse-boards:}") String greenhouse,
-        @Value("${app.jobs.lever-sites:}") String lever) {
-        greenhouseBoards=parseSlugs(greenhouse);leverSites=parseSlugs(lever);
+            @Value("${app.jobs.greenhouse-boards:}") String greenhouse,
+            @Value("${app.jobs.lever-sites:}") String lever,
+            @Value("${app.jobs.ashby-boards:}") String ashby,
+            @Value("${app.jobs.smartrecruiters-companies:}") String smartRecruiters) {
+        greenhouseBoards = parseSlugs(greenhouse);
+        leverSites = parseSlugs(lever);
+        ashbyBoards = parseSlugs(ashby);
+        smartRecruitersCompanies = parseSlugs(smartRecruiters);
     }
 
     private List<String> parseSlugs(String value) {
-        if(value==null||value.isBlank())return List.of();
+        if (value == null || value.isBlank()) return List.of();
         return Arrays.stream(value.split(",")).map(String::trim)
-            .filter(s->s.matches("[A-Za-z0-9_-]{1,80}")).distinct().toList();
+                .filter(s -> s.matches("[A-Za-z0-9_-]{1,80}"))
+                .distinct().toList();
     }
 
-    @Scheduled(fixedDelayString="${app.jobs.refresh-ms:1800000}",initialDelayString="${app.jobs.initial-delay-ms:60000}")
+    @Scheduled(fixedDelayString = "${app.jobs.refresh-ms:1800000}",
+            initialDelayString = "${app.jobs.initial-delay-ms:60000}")
     public void refresh() {
-        Map<Long,Job> unique=new LinkedHashMap<>();
-        for(String board:greenhouseBoards) {
-            try {
-                JsonNode root=http.get().uri("https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true",board)
-                    .retrieve().body(JsonNode.class);
-                String company=displayName(board);
-                try {
-                    JsonNode boardInfo=http.get().uri("https://boards-api.greenhouse.io/v1/boards/{board}",board)
-                        .retrieve().body(JsonNode.class);
-                    if(boardInfo!=null&&!text(boardInfo,"name").isBlank())company=text(boardInfo,"name");
-                } catch(Exception ignored) { }
-                JsonNode items=root==null?null:root.path("jobs");
-                if(items!=null&&items.isArray())for(JsonNode item:items) {
-                    String title=text(item,"title"),url=text(item,"absolute_url");
-                    if(title.isBlank()||!validJobUrl(url))continue;
-                    String location=normalizeLocation(item.path("location").path("name").asText("Not specified"));
-                    String description=text(item,"content");
-                    List<String> skills=extractSkills(description);
-                    double[] experience=extractExperience(description);
-                    String mode=extractWorkMode(description);
-                    long id=stableId("greenhouse:"+board+":"+item.path("id").asText());
-                    unique.put(id,new Job(id,title,company,"Verified live listing",location,mode,experience[0],experience[1],
-                        "Not disclosed","Full-time",posted(item.path("updated_at").asText()),skills,"Not specified",url));
-                }
-            } catch(Exception ignored) { /* one unavailable board must not break discovery */ }
-        }
-        for(String site:leverSites) {
-            try {
-                JsonNode root=http.get().uri("https://api.lever.co/v0/postings/{site}?mode=json",site)
-                    .retrieve().body(JsonNode.class);
-                if(root!=null&&root.isArray())for(JsonNode item:root) {
-                    String title=text(item,"text"),url=text(item,"hostedUrl");
-                    if(title.isBlank()||!validJobUrl(url))continue;
-                    String location=normalizeLocation(item.path("categories").path("location").asText("Not specified"));
-                    String mode=item.path("workplaceType").asText("Not specified");
-                    long id=stableId("lever:"+site+":"+text(item,"id"));
-                    String description=text(item,"descriptionPlain")+" "+text(item,"additional");
-                    List<String> skills=extractSkills(description);
-                    double[] experience=extractExperience(description);
-                    if(mode.isBlank()||mode.equalsIgnoreCase("Not specified"))mode=extractWorkMode(description);
-                    unique.put(id,new Job(id,title,displayName(site),"Verified live listing",location,mode,experience[0],experience[1],
-                        "Not disclosed","Full-time",posted(item.path("createdAt").asText()),skills,"Software Engineering",url));
-                }
-            } catch(Exception ignored) { /* feed failures are isolated */ }
-        }
+        Map<Long, Job> unique = new LinkedHashMap<>();
+        fetchGreenhouse(unique);
+        fetchLever(unique);
+        fetchAshby(unique);
+        fetchSmartRecruiters(unique);
         cache.set(List.copyOf(unique.values()));
     }
 
-    public List<Job> getJobs(){return cache.get();}
-    private String text(JsonNode n,String field){return n.path(field).asText("");}
+    private void fetchGreenhouse(Map<Long, Job> unique) {
+        for (String board : greenhouseBoards) {
+            try {
+                JsonNode root = http.get().uri(
+                        "https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true", board)
+                        .retrieve().body(JsonNode.class);
+                String company = displayName(board);
+                try {
+                    JsonNode info = http.get().uri(
+                            "https://boards-api.greenhouse.io/v1/boards/{board}", board)
+                            .retrieve().body(JsonNode.class);
+                    if (info != null && !text(info, "name").isBlank()) company = text(info, "name");
+                } catch (Exception ignored) { }
+                JsonNode items = root == null ? null : root.path("jobs");
+                if (items != null && items.isArray()) for (JsonNode item : items) {
+                    String title = text(item, "title"), url = text(item, "absolute_url");
+                    if (title.isBlank() || !validJobUrl(url)) continue;
+                    String description = text(item, "content");
+                    add(unique, "greenhouse:" + board + ":" + item.path("id").asText(),
+                            title, company, item.path("location").path("name").asText("Not specified"),
+                            description, "Not specified", posted(item.path("updated_at").asText()), url);
+                }
+            } catch (Exception ignored) { }
+        }
+    }
+
+    private void fetchLever(Map<Long, Job> unique) {
+        for (String site : leverSites) {
+            try {
+                JsonNode root = http.get().uri(
+                        "https://api.lever.co/v0/postings/{site}?mode=json", site)
+                        .retrieve().body(JsonNode.class);
+                if (root != null && root.isArray()) for (JsonNode item : root) {
+                    String title = text(item, "text"), url = text(item, "hostedUrl");
+                    if (title.isBlank() || !validJobUrl(url)) continue;
+                    String description = text(item, "descriptionPlain") + " " + text(item, "additional");
+                    String mode = item.path("workplaceType").asText("Not specified");
+                    if (mode.isBlank() || mode.equalsIgnoreCase("Not specified")) mode = extractWorkMode(description);
+                    add(unique, "lever:" + site + ":" + text(item, "id"), title, displayName(site),
+                            item.path("categories").path("location").asText("Not specified"),
+                            description, mode, posted(item.path("createdAt").asText()), url);
+                }
+            } catch (Exception ignored) { }
+        }
+    }
+
+    private void fetchAshby(Map<Long, Job> unique) {
+        for (String board : ashbyBoards) {
+            try {
+                JsonNode root = http.get().uri(
+                        "https://api.ashbyhq.com/posting-api/job-board/{board}?includeCompensation=true", board)
+                        .retrieve().body(JsonNode.class);
+                JsonNode items = root == null ? null : root.path("jobs");
+                if (items != null && items.isArray()) for (JsonNode item : items) {
+                    if (!item.path("isListed").asBoolean(true)) continue;
+                    String title = text(item, "title");
+                    String url = text(item, "applyUrl");
+                    if (url.isBlank()) url = text(item, "jobUrl");
+                    if (title.isBlank() || !validJobUrl(url)) continue;
+                    String description = text(item, "descriptionHtml") + " " +
+                            text(item, "descriptionPlain") + " " + text(item, "compensation", "scrapeableCompensationSalarySummary");
+                    String location = text(item, "location");
+                    if (location.isBlank()) location = "Not specified";
+                    String mode = text(item, "workplaceType");
+                    if (mode.isBlank()) mode = item.path("isRemote").asBoolean(false)
+                            ? "Remote" : extractWorkMode(description);
+                    String id = text(item, "id");
+                    if (id.isBlank()) id = url;
+                    add(unique, "ashby:" + board + ":" + id, title, displayName(board),
+                            location, description, mode, posted(text(item, "publishedAt")), url);
+                }
+            } catch (Exception ignored) { }
+        }
+    }
+
+    private void fetchSmartRecruiters(Map<Long, Job> unique) {
+        for (String company : smartRecruitersCompanies) {
+            // SmartRecruiters supports at most 100 postings per page. Bound pagination
+            // to protect refresh cycles while covering larger employer boards.
+            for (int offset = 0; offset < 1000; offset += 100) {
+                try {
+                    final int pageOffset = offset;
+                    JsonNode root = http.get().uri(uriBuilder -> uriBuilder
+                            .scheme("https").host("api.smartrecruiters.com")
+                            .path("/v1/companies/{company}/postings")
+                            .queryParam("limit", 100).queryParam("offset", pageOffset)
+                            .queryParam("destination", "PUBLIC").build(company))
+                            .retrieve().body(JsonNode.class);
+                    JsonNode items = root == null ? null : root.path("content");
+                    if (items == null || !items.isArray() || items.isEmpty()) break;
+                    for (JsonNode item : items) {
+                        String title = text(item, "name");
+                        if (title.isBlank()) title = text(item, "title");
+                        String id = text(item, "id");
+                        String url = text(item, "applyUrl");
+                        if (!validJobUrl(url) && !id.isBlank())
+                            url = "https://jobs.smartrecruiters.com/" + company + "/" + id;
+                        if (title.isBlank() || !validJobUrl(url)) continue;
+                        String location = text(item, "location", "city");
+                        if (location.isBlank()) location = text(item, "location", "region");
+                        if (location.isBlank()) location = text(item, "location", "country");
+                        if (location.isBlank()) location = "Not specified";
+                        String description = text(item, "jobAd", "sections", "jobDescription", "text");
+                        String mode = text(item, "location", "remote") ;
+                        if (mode.isBlank()) mode = extractWorkMode(description);
+                        add(unique, "smartrecruiters:" + company + ":" + id, title, displayName(company),
+                                location, description, mode, posted(text(item, "releasedDate")), url);
+                    }
+                    if (items.size() < 100) break;
+                } catch (Exception ignored) {
+                    break; // A failed page must not prevent other employers from loading.
+                }
+            }
+        }
+    }
+
+    private void add(Map<Long, Job> unique, String key, String title, String company,
+                     String rawLocation, String description, String mode, String date, String url) {
+        long id = stableId(key);
+        double[] experience = extractExperience(description);
+        List<String> skills = extractSkills(description);
+        String actualMode = mode == null || mode.isBlank() ? "Not specified" : mode;
+        if (actualMode.equalsIgnoreCase("Not specified")) actualMode = extractWorkMode(description);
+        String normalizedLocation = normalizeLocation(rawLocation);
+        String duplicateKey = normalize(company) + "|" + normalize(title) + "|" + normalize(normalizedLocation);
+        boolean duplicate = unique.values().stream().anyMatch(existing ->
+                (normalize(existing.company()) + "|" + normalize(existing.title()) + "|" +
+                        normalize(existing.location())).equals(duplicateKey));
+        if (!duplicate) unique.putIfAbsent(id, new Job(id, title, company, "Verified live listing",
+                normalizedLocation, actualMode, experience[0], experience[1],
+                "Not disclosed", "Not specified", date, skills, "Not specified", url));
+    }
+
+    public List<Job> getJobs() { return cache.get(); }
+
+    private String text(JsonNode node, String... path) {
+        JsonNode current = node;
+        for (String part : path) {
+            if (current == null) return "";
+            current = current.path(part);
+        }
+        return current == null || current.isMissingNode() || current.isNull() ? "" : current.asText("");
+    }
+
     private String normalizeLocation(String raw) {
-        String value=raw==null||raw.isBlank()?"Not specified":raw.trim();
-        if(value.equalsIgnoreCase("not specified")||value.equalsIgnoreCase("remote"))return value;
-        String lower=value.toLowerCase(Locale.ROOT);
-        if(lower.contains("india")||lower.contains("remote"))return value;
-        Map<String,String> cities=Map.ofEntries(
-            Map.entry("bangalore","Bengaluru"),Map.entry("bengaluru","Bengaluru"),
-            Map.entry("hyderabad","Hyderabad"),Map.entry("chennai","Chennai"),Map.entry("pune","Pune"),
-            Map.entry("mumbai","Mumbai"),Map.entry("gurgaon","Gurugram"),Map.entry("gurugram","Gurugram"),
-            Map.entry("noida","Noida"),Map.entry("new delhi","New Delhi"),Map.entry("delhi","New Delhi"),
-            Map.entry("kolkata","Kolkata"),Map.entry("cochin","Kochi"),Map.entry("kochi","Kochi"),
-            Map.entry("coimbatore","Coimbatore"),Map.entry("ahmedabad","Ahmedabad"),Map.entry("jaipur","Jaipur"),
-            Map.entry("indore","Indore"),Map.entry("trivandrum","Thiruvananthapuram"),Map.entry("thiruvananthapuram","Thiruvananthapuram"));
-        for(var city:cities.entrySet())if(lower.contains(city.getKey()))return value+", India";
+        String value = raw == null || raw.isBlank() ? "Not specified" : raw.trim();
+        if (value.equalsIgnoreCase("not specified") || value.equalsIgnoreCase("remote")) return value;
+        String lower = value.toLowerCase(Locale.ROOT);
+        if (lower.contains("india") || lower.contains("remote")) return value;
+        Map<String, String> cities = Map.ofEntries(
+                Map.entry("bangalore", "Bengaluru"), Map.entry("bengaluru", "Bengaluru"),
+                Map.entry("hyderabad", "Hyderabad"), Map.entry("chennai", "Chennai"),
+                Map.entry("pune", "Pune"), Map.entry("mumbai", "Mumbai"),
+                Map.entry("gurgaon", "Gurugram"), Map.entry("gurugram", "Gurugram"),
+                Map.entry("noida", "Noida"), Map.entry("new delhi", "New Delhi"),
+                Map.entry("delhi", "New Delhi"), Map.entry("kolkata", "Kolkata"),
+                Map.entry("cochin", "Kochi"), Map.entry("kochi", "Kochi"),
+                Map.entry("coimbatore", "Coimbatore"), Map.entry("ahmedabad", "Ahmedabad"),
+                Map.entry("jaipur", "Jaipur"), Map.entry("indore", "Indore"),
+                Map.entry("trivandrum", "Thiruvananthapuram"),
+                Map.entry("thiruvananthapuram", "Thiruvananthapuram"));
+        for (var city : cities.entrySet()) if (lower.contains(city.getKey())) return value + ", India";
         return value;
     }
+
+    private String normalize(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", " ").trim().replaceAll("\\s+", " ");
+    }
+
     private String displayName(String slug) {
-        return Arrays.stream(slug.replace('_',' ').replace('-',' ').split("\\s+"))
-            .filter(part->!part.isBlank())
-            .map(part->part.substring(0,1).toUpperCase(Locale.ROOT)+part.substring(1))
-            .collect(java.util.stream.Collectors.joining(" "));
+        return Arrays.stream(slug.replace('_', ' ').replace('-', ' ').split("\\s+"))
+                .filter(part -> !part.isBlank())
+                .map(part -> part.substring(0, 1).toUpperCase(Locale.ROOT) + part.substring(1))
+                .collect(java.util.stream.Collectors.joining(" "));
     }
+
     private List<String> extractSkills(String description) {
-        String value=description==null?"":description.toLowerCase(Locale.ROOT);
-        List<String> known=List.of("Java","Spring Boot","Spring","Spring MVC","Hibernate","JPA","SQL",
-            "PostgreSQL","MySQL","Oracle","REST API","Microservices","JUnit","Mockito","Git","Maven",
-            "Jenkins","React","JavaScript","TypeScript","Node.js","HTML","CSS","Docker","Kubernetes",
-            "AWS","Azure","GCP","Kafka","Python","C++","C#","Go","Linux","Redis","MongoDB");
-        return known.stream().filter(skill->java.util.regex.Pattern.compile("(?<![a-z0-9])"+java.util.regex.Pattern.quote(skill.toLowerCase(Locale.ROOT))+"(?![a-z0-9])").matcher(value).find()).toList();
+        String value = description == null ? "" : description.toLowerCase(Locale.ROOT);
+        List<String> known = List.of("Java", "Spring Boot", "Spring", "Spring MVC", "Hibernate", "JPA", "SQL",
+                "PostgreSQL", "MySQL", "Oracle", "REST API", "Microservices", "JUnit", "Mockito", "Git", "Maven",
+                "Jenkins", "React", "JavaScript", "TypeScript", "Node.js", "HTML", "CSS", "Docker", "Kubernetes",
+                "AWS", "Azure", "GCP", "Kafka", "Python", "C++", "C#", "Go", "Linux", "Redis", "MongoDB");
+        return known.stream().filter(skill -> java.util.regex.Pattern.compile(
+                "(?<![a-z0-9])" + java.util.regex.Pattern.quote(skill.toLowerCase(Locale.ROOT)) + "(?![a-z0-9])")
+                .matcher(value).find()).toList();
     }
+
     private double[] extractExperience(String description) {
-        String value=description==null?"":description.toLowerCase(Locale.ROOT);
-        // Match explicit ranges such as "2-5 years", "2 to 5 yrs" and
-        // "2-5 years of experience" (the trailing word is often omitted).
-        java.util.regex.Matcher range=java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:-|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)(?:\\s+of)?(?:\\s+(?:relevant|professional|work|industry))?(?:\\s+(?:experience|exp))?").matcher(value);
-        if(range.find()) {
-            double lower=Double.parseDouble(range.group(1)),upper=Double.parseDouble(range.group(2));
-            if(upper>=lower)return new double[]{lower,upper};
+        String value = description == null ? "" : description.toLowerCase(Locale.ROOT);
+        java.util.regex.Matcher range = java.util.regex.Pattern.compile(
+                "(\\d+(?:\\.\\d+)?)\\s*(?:-|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)(?:\\s+of)?(?:\\s+(?:relevant|professional|work|industry))?(?:\\s+(?:experience|exp))?")
+                .matcher(value);
+        if (range.find()) {
+            double lower = Double.parseDouble(range.group(1)), upper = Double.parseDouble(range.group(2));
+            if (upper >= lower) return new double[]{lower, upper};
         }
-        // Open-ended requirements: "2+ years", "minimum of 2 years",
-        // "at least 2 years' experience".
-        java.util.regex.Matcher min=java.util.regex.Pattern.compile("(?:minimum(?:\\s+of)?|min\\.?|at least)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:\\+\\s*)?(?:years?|yrs?)|(?<![a-z0-9])(\\d+(?:\\.\\d+)?)\\s*\\+\\s*(?:years?|yrs?)").matcher(value);
-        if(min.find()) {
-            String number=min.group(1)!=null?min.group(1):min.group(2);
-            double n=Double.parseDouble(number);
-            return new double[]{n,Math.max(n,15)};
+        java.util.regex.Matcher min = java.util.regex.Pattern.compile(
+                "(?:minimum(?:\\s+of)?|min\\.?|at least)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:\\+\\s*)?(?:years?|yrs?)|(?<![a-z0-9])(\\d+(?:\\.\\d+)?)\\s*\\+\\s*(?:years?|yrs?)")
+                .matcher(value);
+        if (min.find()) {
+            String number = min.group(1) != null ? min.group(1) : min.group(2);
+            double n = Double.parseDouble(number);
+            return new double[]{n, Math.max(n, 15)};
         }
-        java.util.regex.Matcher simple=java.util.regex.Pattern.compile("(?<![a-z0-9])(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)\\s*(?:of)?\\s*(?:relevant |professional |work )?(?:experience|exp)").matcher(value);
-        if(simple.find()){double n=Double.parseDouble(simple.group(1));return new double[]{n,Math.max(n,15)};}
-        return new double[]{0,0};
+        java.util.regex.Matcher simple = java.util.regex.Pattern.compile(
+                "(?<![a-z0-9])(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)\\s*(?:of)?\\s*(?:relevant |professional |work )?(?:experience|exp)")
+                .matcher(value);
+        if (simple.find()) {
+            double n = Double.parseDouble(simple.group(1));
+            return new double[]{n, Math.max(n, 15)};
+        }
+        return new double[]{0, 0};
     }
+
     private String extractWorkMode(String description) {
-        String value=description==null?"":description.toLowerCase(Locale.ROOT);
-        if(value.contains("fully remote")||value.contains("work from anywhere")||value.contains("remote work"))return "Remote";
-        if(value.contains("hybrid"))return "Hybrid";
-        if(value.contains("on-site")||value.contains("onsite")||value.contains("in office"))return "Onsite";
+        String value = description == null ? "" : description.toLowerCase(Locale.ROOT);
+        if (value.contains("fully remote") || value.contains("work from anywhere") || value.contains("remote work")) return "Remote";
+        if (value.contains("hybrid")) return "Hybrid";
+        if (value.contains("on-site") || value.contains("onsite") || value.contains("in office")) return "Onsite";
         return "Not specified";
     }
-    private boolean validJobUrl(String value){return value!=null&&value.matches("https://[^\\s]+");}
-    private long stableId(String key){
-        try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));long value=0;for(int i=0;i<8;i++)value=(value<<8)|(hash[i]&255L);return value&Long.MAX_VALUE;}
-        catch(Exception e){return (long)key.hashCode()&0x7fffffffL;}
+
+    private boolean validJobUrl(String value) {
+        return value != null && value.matches("https://[^\\s]+");
     }
-    private String posted(String value){
-        if(value==null||value.isBlank())return "Recently";
-        try{return DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC).format(Instant.parse(value));}
-        catch(Exception ignored){return "Recently";}
+
+    private long stableId(String key) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
+            long value = 0;
+            for (int i = 0; i < 8; i++) value = (value << 8) | (hash[i] & 255L);
+            return value & Long.MAX_VALUE;
+        } catch (Exception e) {
+            return (long) key.hashCode() & 0x7fffffffL;
+        }
+    }
+
+    private String posted(String value) {
+        if (value == null || value.isBlank()) return "Recently";
+        try { return DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC).format(Instant.parse(value)); }
+        catch (Exception ignored) {
+            try { return value.substring(0, Math.min(10, value.length())); }
+            catch (Exception alsoIgnored) { return "Recently"; }
+        }
     }
 }
