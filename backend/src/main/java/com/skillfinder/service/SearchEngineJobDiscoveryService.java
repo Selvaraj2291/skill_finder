@@ -26,6 +26,7 @@ public class SearchEngineJobDiscoveryService {
     private final RestClient http = buildHttpClient();
     private final String apiKey;
     private final List<String> queries;
+    private final int maxPagesPerQuery;
     private final Map<String, Object> status = new ConcurrentHashMap<>();
 
     private RestClient buildHttpClient() {
@@ -37,11 +38,13 @@ public class SearchEngineJobDiscoveryService {
 
     public SearchEngineJobDiscoveryService(
             @Value("${app.jobs.serpapi-key:}") String apiKey,
-            @Value("${app.jobs.discovery-queries:}") String configuredQueries) {
+            @Value("${app.jobs.discovery-queries:}") String configuredQueries,
+            @Value("${app.jobs.discovery-pages-per-query:2}") int configuredMaxPages) {
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.queries = configuredQueries == null || configuredQueries.isBlank()
                 ? List.of() : Arrays.stream(configuredQueries.split("\\|"))
-                .map(String::trim).filter(q -> !q.isBlank()).distinct().limit(12).toList();
+                .map(String::trim).filter(q -> !q.isBlank()).distinct().limit(20).toList();
+        this.maxPagesPerQuery = Math.max(1, Math.min(3, configuredMaxPages));
     }
 
     public List<Job> discover() {
@@ -56,42 +59,54 @@ public class SearchEngineJobDiscoveryService {
         Map<String, Job> discovered = new LinkedHashMap<>();
         List<String> errors = new ArrayList<>();
         int searches = 0;
+        int pagesFetched = 0;
         for (String query : queries) {
+            String nextPageToken = null;
             try {
-                JsonNode root = http.get().uri(uri -> uri
-                        .scheme("https").host("serpapi.com").path("/search.json")
-                        .queryParam("engine", "google_jobs")
-                        .queryParam("q", query)
-                        .queryParam("api_key", apiKey)
-                        .queryParam("hl", "en").queryParam("gl", "in")
-                        .build())
-                        .retrieve().body(JsonNode.class);
-                searches++;
-                JsonNode results = root == null ? null : root.path("jobs_results");
-                if (results == null || !results.isArray()) continue;
-                for (JsonNode item : results) {
-                    String title = value(item, "title");
-                    String company = value(item, "company_name");
-                    String location = value(item, "location");
-                    String description = value(item, "description");
-                    String applyUrl = firstApplyUrl(item);
-                    if (title.isBlank() || company.isBlank() || applyUrl.isBlank()) continue;
+                for (int page = 0; page < maxPagesPerQuery; page++) {
+                    final String pageToken = nextPageToken;
+                    JsonNode root = http.get().uri(uri -> {
+                        var builder = uri.scheme("https").host("serpapi.com").path("/search.json")
+                                .queryParam("engine", "google_jobs")
+                                .queryParam("q", query)
+                                .queryParam("api_key", apiKey)
+                                .queryParam("hl", "en").queryParam("gl", "in");
+                        if (pageToken != null && !pageToken.isBlank()) {
+                            builder.queryParam("next_page_token", pageToken);
+                        }
+                        return builder.build();
+                    }).retrieve().body(JsonNode.class);
+                    searches++;
+                    pagesFetched++;
+                    JsonNode results = root == null ? null : root.path("jobs_results");
+                    if (results != null && results.isArray()) {
+                        for (JsonNode item : results) {
+                            String title = value(item, "title");
+                            String company = value(item, "company_name");
+                            String location = value(item, "location");
+                            String description = value(item, "description");
+                            String applyUrl = firstApplyUrl(item);
+                            if (title.isBlank() || company.isBlank() || applyUrl.isBlank()) continue;
 
-                    String providerId = value(item, "job_id");
-                    String identity = providerId.isBlank()
-                            ? normalize(company) + "|" + normalize(title) + "|" + normalize(location) + "|" + applyUrl
-                            : providerId;
-                    String key = "google-jobs:" + identity;
-                    String posted = normalizePostedDate(item.path("detected_extensions").path("posted_at").asText(""));
-                    String mode = value(item.path("detected_extensions"), "work_from_home")
-                            .equalsIgnoreCase("true") ? "Remote" : "Not specified";
-                    List<String> skills = extractSkills(title + " " + description);
-                    Job job = new Job(stableId(key), title, company, "Search engine listing",
-                            location.isBlank() ? "Not specified" : location, mode,
-                            0, 0, "Not disclosed", "Not specified", posted, skills,
-                            "Not specified", applyUrl);
-                    discovered.putIfAbsent(normalize(company) + "|" + normalize(title) + "|" +
-                            normalize(location), job);
+                            String providerId = value(item, "job_id");
+                            String identity = providerId.isBlank()
+                                    ? normalize(company) + "|" + normalize(title) + "|" + normalize(location) + "|" + applyUrl
+                                    : providerId;
+                            String key = "google-jobs:" + identity;
+                            String posted = normalizePostedDate(item.path("detected_extensions").path("posted_at").asText(""));
+                            String mode = value(item.path("detected_extensions"), "work_from_home")
+                                    .equalsIgnoreCase("true") ? "Remote" : "Not specified";
+                            List<String> skills = extractSkills(title + " " + description);
+                            Job job = new Job(stableId(key), title, company, "Search engine listing",
+                                    location.isBlank() ? "Not specified" : location, mode,
+                                    0, 0, "Not disclosed", "Not specified", posted, skills,
+                                    "Not specified", applyUrl);
+                            discovered.putIfAbsent(normalize(company) + "|" + normalize(title) + "|" +
+                                    normalize(location), job);
+                        }
+                    }
+                    nextPageToken = root == null ? "" : value(root.path("serpapi_pagination"), "next_page_token");
+                    if (nextPageToken.isBlank()) break;
                 }
             } catch (Exception ex) {
                 errors.add(query + ": " + ex.getClass().getSimpleName());
@@ -100,6 +115,8 @@ public class SearchEngineJobDiscoveryService {
         }
         status.put("enabled", true);
         status.put("searches", searches);
+        status.put("pagesFetched", pagesFetched);
+        status.put("maxPagesPerQuery", maxPagesPerQuery);
         status.put("configuredQueries", queries.size());
         status.put("jobs", discovered.size());
         status.put("errors", List.copyOf(errors));
