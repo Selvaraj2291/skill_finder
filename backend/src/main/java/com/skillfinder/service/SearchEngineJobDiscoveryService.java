@@ -43,7 +43,7 @@ public class SearchEngineJobDiscoveryService {
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.queries = configuredQueries == null || configuredQueries.isBlank()
                 ? List.of() : Arrays.stream(configuredQueries.split("\\|"))
-                .map(String::trim).filter(q -> !q.isBlank()).distinct().limit(20).toList();
+                .map(String::trim).filter(q -> !q.isBlank()).distinct().limit(30).toList();
         this.maxPagesPerQuery = Math.max(1, Math.min(3, configuredMaxPages));
     }
 
