@@ -1,0 +1,40 @@
+package com.skillfinder.service;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class SearchEngineJobDiscoveryServiceTest {
+
+    @Test
+    void discoveryIsSafelyDisabledWhenApiKeyIsMissing() {
+        SearchEngineJobDiscoveryService service =
+                new SearchEngineJobDiscoveryService("", "Java developer jobs India|Spring Boot jobs India");
+
+        assertTrue(service.discover().isEmpty());
+        assertEquals(Boolean.FALSE, service.getStatus().get("enabled"));
+        assertEquals(0, service.getStatus().get("jobs"));
+        assertEquals("SERPAPI_API_KEY is not configured", service.getStatus().get("reason"));
+    }
+
+    @Test
+    void discoveryIsSafelyDisabledWhenNoQueriesAreConfigured() {
+        SearchEngineJobDiscoveryService service =
+                new SearchEngineJobDiscoveryService("test-key", "  ");
+
+        assertEquals(List.of(), service.discover());
+        assertEquals(Boolean.FALSE, service.getStatus().get("enabled"));
+        assertEquals("No discovery queries configured", service.getStatus().get("reason"));
+    }
+
+    @Test
+    void queryListIsAcceptedWithoutMakingNetworkCallsWhenKeyIsMissing() {
+        SearchEngineJobDiscoveryService service =
+                new SearchEngineJobDiscoveryService(null, "Java developer jobs India|Java developer jobs India||");
+
+        assertTrue(service.discover().isEmpty());
+        assertEquals(0, service.getStatus().get("jobs"));
+    }
+}
