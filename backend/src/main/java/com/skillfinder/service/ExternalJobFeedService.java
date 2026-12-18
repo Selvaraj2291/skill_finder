@@ -35,6 +35,7 @@ public class ExternalJobFeedService {
     private final ObjectMapper json = new ObjectMapper();
     private final JobFeedSnapshotRepository snapshotRepository;
     private final SearchEngineJobDiscoveryService searchDiscovery;
+    private final PublicJobAggregatorService publicJobAggregator;
     private final List<String> greenhouseBoards;
     private final List<String> leverSites;
     private final List<String> ashbyBoards;
@@ -60,9 +61,11 @@ public class ExternalJobFeedService {
             @Value("${app.jobs.teamtailor-boards:}") String teamtailor,
             @Value("${app.jobs.workday-sites:}") String workday,
             JobFeedSnapshotRepository snapshotRepository,
-            SearchEngineJobDiscoveryService searchDiscovery) {
+            SearchEngineJobDiscoveryService searchDiscovery,
+            PublicJobAggregatorService publicJobAggregator) {
         this.snapshotRepository = snapshotRepository;
         this.searchDiscovery = searchDiscovery;
+        this.publicJobAggregator = publicJobAggregator;
         greenhouseBoards = parseSlugs(greenhouse);
         leverSites = parseSlugs(lever);
         ashbyBoards = parseSlugs(ashby);
@@ -137,6 +140,13 @@ public class ExternalJobFeedService {
         fetchAshby(unique);
         fetchSmartRecruiters(unique);
         fetchWorkable(unique); fetchRecruitee(unique); fetchBreezy(unique); fetchPinpoint(unique); fetchPersonio(unique); fetchTeamtailor(unique); fetchWorkday(unique);
+        // Public aggregators supplement employer ATS feeds without relying on a single paid search API.
+        for (Job discovered : publicJobAggregator.discover(sourceCounts, sourceErrors)) {
+            String duplicateKey = normalize(discovered.company()) + "|" + normalize(discovered.title()) + "|" + normalize(discovered.location());
+            boolean duplicate = unique.values().stream().anyMatch(existing ->
+                    (normalize(existing.company()) + "|" + normalize(existing.title()) + "|" + normalize(existing.location())).equals(duplicateKey));
+            if (!duplicate) unique.putIfAbsent(discovered.id(), discovered);
+        }
         // Search-engine discovery broadens coverage beyond manually registered employer boards.
         for (Job discovered : searchDiscovery.discover()) {
             String duplicateKey = normalize(discovered.company()) + "|" + normalize(discovered.title()) + "|" + normalize(discovered.location());
