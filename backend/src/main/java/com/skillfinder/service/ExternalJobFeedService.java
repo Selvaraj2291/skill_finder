@@ -365,7 +365,7 @@ public class ExternalJobFeedService {
         }
     }
 
-    private boolean isIndiaWorkdayLocation(String location) {
+    static boolean isIndiaWorkdayLocation(String location) {
         if (location == null || location.isBlank() || location.equalsIgnoreCase("Not specified")) return false;
         String value = location.toLowerCase(Locale.ROOT);
         return value.contains("india") || value.matches(".*\\b(bengaluru|bangalore|chennai|hyderabad|pune|mumbai|delhi|gurugram|gurgaon|noida|kolkata|kochi|cochin|coimbatore|ahmedabad|jaipur|indore|mysuru|mysore|mangaluru|mangalore|lucknow|bhopal|nagpur|vadodara|surat|visakhapatnam|vizag|thiruvananthapuram|trivandrum)\\b.*");
