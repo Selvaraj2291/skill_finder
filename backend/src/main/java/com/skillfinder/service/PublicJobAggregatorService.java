@@ -157,7 +157,7 @@ public class PublicJobAggregatorService {
         }
     }
 
-    private boolean isAccentureCompany(String company) {
+    static boolean isAccentureCompany(String company) {
         if (company == null || company.isBlank()) return false;
         String normalized = company.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
         return normalized.contains("accenture");
