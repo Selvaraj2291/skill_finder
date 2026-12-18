@@ -42,6 +42,7 @@ public class ExternalJobFeedService {
     private final List<String> smartRecruitersCompanies;
     private final List<String> workableBoards, recruiteeBoards, breezyBoards, pinpointBoards, personioBoards, teamtailorBoards;
     private final List<WorkdayBoard> workdayBoards;
+    private volatile long workdayCooldownUntilMillis;
     private record WorkdayBoard(String company, String host, String tenant, String site) {}
     private final AtomicReference<List<Job>> cache = new AtomicReference<>(List.of());
     private static final Logger LOG = Logger.getLogger(ExternalJobFeedService.class.getName());
@@ -302,6 +303,12 @@ public class ExternalJobFeedService {
 
 
     private void fetchWorkday(Map<Long, Job> unique) {
+        long now = System.currentTimeMillis();
+        if (now < workdayCooldownUntilMillis) {
+            sourceErrors.put("Workday", "Temporarily paused after provider rate-limit/security response; retry after "
+                    + Instant.ofEpochMilli(workdayCooldownUntilMillis));
+            return;
+        }
         for (WorkdayBoard board : workdayBoards) {
             try {
                 for (int offset = 0; offset < 100; offset += 20) {
@@ -327,6 +334,7 @@ public class ExternalJobFeedService {
                             if (!detailLocation.isBlank()) location = detailLocation;
                         }
                         if (location.isBlank()) location = "Not specified";
+                        if (!isIndiaWorkdayLocation(location)) continue;
                         String postedDate = text(item, "postedOn");
                         add(unique, "workday:" + board.tenant() + ":" + board.site() + ":" + externalPath,
                                 title, board.company(), location, "", "Not specified", posted(postedDate), url);
@@ -340,10 +348,27 @@ public class ExternalJobFeedService {
                     }
                 }
             } catch (Exception ex) {
-                sourceErrors.put("Workday:" + board.company(), ex.toString());
-                LOG.warning("Workday " + board.company() + ": " + ex.getMessage());
+                String detail = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+                String lower = detail.toLowerCase(Locale.ROOT);
+                boolean blocked = detail.contains("429") || lower.contains("too many requests")
+                        || lower.contains("cloudflare") || detail.contains("403");
+                if (blocked) {
+                    workdayCooldownUntilMillis = System.currentTimeMillis() + java.time.Duration.ofDays(7).toMillis();
+                    sourceErrors.put("Workday:" + board.company(),
+                            "Provider returned a rate-limit/security response; paused for seven days.");
+                    LOG.warning("Workday provider temporarily blocked requests; retry paused for seven days.");
+                    break;
+                }
+                sourceErrors.put("Workday:" + board.company(), ex.getClass().getSimpleName());
+                LOG.warning("Workday " + board.company() + " request failed (" + ex.getClass().getSimpleName() + ").");
             }
         }
+    }
+
+    static boolean isIndiaWorkdayLocation(String location) {
+        if (location == null || location.isBlank() || location.equalsIgnoreCase("Not specified")) return false;
+        String value = location.toLowerCase(Locale.ROOT);
+        return value.contains("india") || value.matches(".*\\b(bengaluru|bangalore|chennai|hyderabad|pune|mumbai|delhi|gurugram|gurgaon|noida|kolkata|kochi|cochin|coimbatore|ahmedabad|jaipur|indore|mysuru|mysore|mangaluru|mangalore|lucknow|bhopal|nagpur|vadodara|surat|visakhapatnam|vizag|thiruvananthapuram|trivandrum)\\b.*");
     }
 
     private String fetchWorkdayLocation(WorkdayBoard board, String externalPath) {

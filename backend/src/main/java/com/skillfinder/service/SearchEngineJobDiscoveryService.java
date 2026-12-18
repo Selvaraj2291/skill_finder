@@ -31,6 +31,7 @@ public class SearchEngineJobDiscoveryService {
     private final int maxPagesPerQuery;
     private volatile List<Job> cachedJobs = List.of();
     private volatile long lastAttemptMillis;
+    private volatile long quotaCooldownUntilMillis;
     private final Map<String, Object> status = new ConcurrentHashMap<>();
 
     private RestClient buildHttpClient() {
@@ -61,6 +62,15 @@ public class SearchEngineJobDiscoveryService {
         }
 
         long now = System.currentTimeMillis();
+        if (now < quotaCooldownUntilMillis) {
+            status.put("enabled", true);
+            status.put("cacheHit", true);
+            status.put("quotaLimited", true);
+            status.put("cooldownUntil", Instant.ofEpochMilli(quotaCooldownUntilMillis).toString());
+            status.put("jobs", cachedJobs.size());
+            status.put("reason", "SerpApi quota limit reached; retry is paused to protect the account quota.");
+            return cachedJobs;
+        }
         if (lastAttemptMillis > 0 && now - lastAttemptMillis < 86_400_000L) {
             status.put("enabled", true); status.put("cacheHit", true); status.put("jobs", cachedJobs.size());
             return cachedJobs;
@@ -105,14 +115,16 @@ public class SearchEngineJobDiscoveryService {
                             String location = value(item, "location");
                             String description = value(item, "description");
                             String applyUrl = firstApplyUrl(item);
-                            if (title.isBlank() || company.isBlank() || applyUrl.isBlank()) continue;
+                            if (title.isBlank() || company.isBlank() || !validHttpsUrl(applyUrl)
+                                    || !isIndiaLocation(location)) continue;
 
+                            String posted = normalizePostedDate(item.path("detected_extensions").path("posted_at").asText(""));
+                            if (!isFreshPostedDate(posted)) continue;
                             String providerId = value(item, "job_id");
                             String identity = providerId.isBlank()
                                     ? normalize(company) + "|" + normalize(title) + "|" + normalize(location) + "|" + applyUrl
                                     : providerId;
                             String key = "google-jobs:" + identity;
-                            String posted = normalizePostedDate(item.path("detected_extensions").path("posted_at").asText(""));
                             String mode = value(item.path("detected_extensions"), "work_from_home")
                                     .equalsIgnoreCase("true") ? "Remote" : "Not specified";
                             List<String> skills = extractSkills(title + " " + description);
@@ -146,8 +158,27 @@ public class SearchEngineJobDiscoveryService {
         status.put("configuredQueries", queries.size());
         status.put("jobs", cachedJobs.size());
         status.put("errors", List.copyOf(errors));
-        if (quotaLimited) status.put("reason", "SerpApi quota/rate limit reached; cached results retained.");
+        if (quotaLimited) {
+            quotaCooldownUntilMillis = now + Duration.ofDays(7).toMillis();
+            status.put("cooldownUntil", Instant.ofEpochMilli(quotaCooldownUntilMillis).toString());
+            status.put("reason", "SerpApi quota/rate limit reached; cached results retained and retries paused for seven days.");
+        }
         return cachedJobs;
+    }
+
+    static boolean isIndiaLocation(String location) {
+        if (location == null || location.isBlank()) return false;
+        String value = location.toLowerCase(Locale.ROOT);
+        return value.contains("india") || value.matches(".*\\b(bengaluru|bangalore|chennai|hyderabad|pune|mumbai|delhi|gurugram|gurgaon|noida|kolkata|kochi|cochin|coimbatore|ahmedabad|jaipur|indore|mysuru|mysore|mangaluru|mangalore|lucknow|bhopal|nagpur|vadodara|surat|visakhapatnam|vizag|thiruvananthapuram|trivandrum)\\b.*");
+    }
+
+    static boolean isFreshPostedDate(String posted) {
+        if (posted == null || posted.isBlank() || posted.equals("Not specified")) return false;
+        try {
+            LocalDate date = LocalDate.parse(posted);
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            return !date.isBefore(today.minusDays(30)) && !date.isAfter(today.plusDays(1));
+        } catch (Exception ex) { return false; }
     }
 
     public Map<String, Object> getStatus() {
