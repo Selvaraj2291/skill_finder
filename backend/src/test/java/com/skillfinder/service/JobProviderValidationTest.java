@@ -25,6 +25,13 @@ class JobProviderValidationTest {
     }
 
     @Test
+    void extractsExperienceFromPublicAggregatorJobText() {
+        assertArrayEquals(new double[]{2, 5}, PublicJobAggregatorService.extractExperience("Java role - 2–5 years of experience"));
+        assertArrayEquals(new double[]{3, 15}, PublicJobAggregatorService.extractExperience("Minimum 3 years"));
+        assertArrayEquals(new double[]{0, 0}, PublicJobAggregatorService.extractExperience("Experience not specified"));
+    }
+
+    @Test
     void workdayDoesNotLeakOverseasOrUnknownLocationsIntoIndiaResults() {
         assertTrue(ExternalJobFeedService.isIndiaWorkdayLocation("Chennai, India"));
         assertTrue(ExternalJobFeedService.isIndiaWorkdayLocation("Bengaluru"));
