@@ -68,8 +68,14 @@ public class PublicJobAggregatorService {
             return;
         }
         int added = 0;
+        int accentureAdded = 0;
         try {
-            for (String query : INDIA_QUERIES) {
+            // A dedicated company-name search complements role-based queries. This is
+            // important when users filter by a large employer such as Accenture.
+            List<String> queries = new ArrayList<>();
+            queries.add("Accenture");
+            queries.addAll(INDIA_QUERIES);
+            for (String query : queries) {
                 String url = UriComponentsBuilder.fromUriString("https://api.adzuna.com/v1/api/jobs/in/search/1")
                     .queryParam("app_id", adzunaAppId).queryParam("app_key", adzunaAppKey)
                     .queryParam("results_per_page", 50).queryParam("what", query)
@@ -86,11 +92,17 @@ public class PublicJobAggregatorService {
                     String applyUrl = t(n, "redirect_url");
                     String posted = date(t(n, "created"));
                     if (!isIndiaLocation(location) || !isFreshPostedDate(posted)) continue;
+                    boolean companySearch = query.equals("Accenture");
+                    if (companySearch && !isAccentureCompany(company)) continue;
                     if (add(out, "Adzuna", title, company, location, t(n, "description"), applyUrl,
-                        posted, List.of(), counts)) added++;
+                        posted, List.of(), counts)) {
+                        added++;
+                        if (isAccentureCompany(company)) accentureAdded++;
+                    }
                 }
             }
             counts.put("Adzuna India", added);
+            counts.put("Accenture Adzuna", accentureAdded);
             if (added == 0) errors.put("Adzuna India", "API responded successfully but returned no usable India vacancies");
         } catch (Exception ex) {
             errors.put("Adzuna India", safeError(ex));
@@ -104,13 +116,19 @@ public class PublicJobAggregatorService {
             return;
         }
         int added = 0;
+        int accentureAdded = 0;
         try {
             // Keep this bounded well below Jooble's documented 100 requests/day/key allowance.
-            for (String query : INDIA_QUERIES.subList(0, 8)) {
+            // Reserve one of the eight daily calls for company-name discovery.
+            List<String> queries = new ArrayList<>();
+            queries.add("Accenture");
+            queries.addAll(INDIA_QUERIES.subList(0, 7));
+            for (String query : queries) {
+                boolean companySearch = query.equals("Accenture");
                 String endpoint = "https://in.jooble.org/api/" + joobleApiKey;
                 Map<String,Object> request = Map.of(
                     "keywords", query, "location", "India", "page", 1, "ResultOnPage", 50,
-                    "companysearch", false
+                    "companysearch", companySearch
                 );
                 String body = http.post().uri(endpoint).header("Content-Type", "application/json")
                     .body(request).retrieve().body(String.class);
@@ -122,16 +140,27 @@ public class PublicJobAggregatorService {
                     String location = t(n, "location"), applyUrl = t(n, "link");
                     String posted = date(t(n, "updated"));
                     if (!isIndiaLocation(location) || !isFreshPostedDate(posted)) continue;
+                    if (companySearch && !isAccentureCompany(company)) continue;
                     if (add(out, "Jooble", title, company, location, t(n, "snippet"), applyUrl,
-                        posted, List.of(), counts)) added++;
+                        posted, List.of(), counts)) {
+                        added++;
+                        if (isAccentureCompany(company)) accentureAdded++;
+                    }
                 }
             }
             counts.put("Jooble India", added);
+            counts.put("Accenture Jooble", accentureAdded);
             if (added == 0) errors.put("Jooble India", "API responded successfully but returned no usable India vacancies");
         } catch (Exception ex) {
             errors.put("Jooble India", safeError(ex));
             LOG.warning("Jooble India feed unavailable: " + safeError(ex));
         }
+    }
+
+    static boolean isAccentureCompany(String company) {
+        if (company == null || company.isBlank()) return false;
+        String normalized = company.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        return normalized.contains("accenture");
     }
 
     private boolean isIndiaLocation(String location) {
