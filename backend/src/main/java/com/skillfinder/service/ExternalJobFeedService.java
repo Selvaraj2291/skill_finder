@@ -532,7 +532,7 @@ public class ExternalJobFeedService {
     private void add(Map<Long, Job> unique, String key, String title, String company,
                      String rawLocation, String description, String mode, String date, String url) {
         long id = stableId(key);
-        double[] experience = extractExperience(description);
+        double[] experience = extractExperience(Objects.toString(title, "") + " " + Objects.toString(description, ""));
         List<String> skills = extractSkills(description);
         String actualMode = mode == null || mode.isBlank() ? "Not specified" : mode;
         if (actualMode.equalsIgnoreCase("Not specified")) actualMode = extractWorkMode(description);
