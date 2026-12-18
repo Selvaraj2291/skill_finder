@@ -166,13 +166,13 @@ public class SearchEngineJobDiscoveryService {
         return cachedJobs;
     }
 
-    private boolean isIndiaLocation(String location) {
+    static boolean isIndiaLocation(String location) {
         if (location == null || location.isBlank()) return false;
         String value = location.toLowerCase(Locale.ROOT);
         return value.contains("india") || value.matches(".*\\b(bengaluru|bangalore|chennai|hyderabad|pune|mumbai|delhi|gurugram|gurgaon|noida|kolkata|kochi|cochin|coimbatore|ahmedabad|jaipur|indore|mysuru|mysore|mangaluru|mangalore|lucknow|bhopal|nagpur|vadodara|surat|visakhapatnam|vizag|thiruvananthapuram|trivandrum)\\b.*");
     }
 
-    private boolean isFreshPostedDate(String posted) {
+    static boolean isFreshPostedDate(String posted) {
         if (posted == null || posted.isBlank() || posted.equals("Not specified")) return false;
         try {
             LocalDate date = LocalDate.parse(posted);
