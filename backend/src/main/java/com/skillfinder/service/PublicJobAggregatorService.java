@@ -85,10 +85,9 @@ public class PublicJobAggregatorService {
                     String location = n.path("location").path("display_name").asText("");
                     String applyUrl = t(n, "redirect_url");
                     String posted = date(t(n, "created"));
-                    if (!isIndiaLocation(location) || !freshOrUnknown(posted)) continue;
-                    add(out, "Adzuna", title, company, location, t(n, "description"), applyUrl,
-                        posted, List.of(), counts);
-                    added++;
+                    if (!isIndiaLocation(location) || !isFreshPostedDate(posted)) continue;
+                    if (add(out, "Adzuna", title, company, location, t(n, "description"), applyUrl,
+                        posted, List.of(), counts)) added++;
                 }
             }
             counts.put("Adzuna India", added);
@@ -122,10 +121,9 @@ public class PublicJobAggregatorService {
                     String title = t(n, "title"), company = t(n, "company");
                     String location = t(n, "location"), applyUrl = t(n, "link");
                     String posted = date(t(n, "updated"));
-                    if (!isIndiaLocation(location) || !freshOrUnknown(posted)) continue;
-                    add(out, "Jooble", title, company, location, t(n, "snippet"), applyUrl,
-                        posted, List.of(), counts);
-                    added++;
+                    if (!isIndiaLocation(location) || !isFreshPostedDate(posted)) continue;
+                    if (add(out, "Jooble", title, company, location, t(n, "snippet"), applyUrl,
+                        posted, List.of(), counts)) added++;
                 }
             }
             counts.put("Jooble India", added);
@@ -139,7 +137,7 @@ public class PublicJobAggregatorService {
     private boolean isIndiaLocation(String location) {
         if (location == null || location.isBlank()) return false;
         String s = location.toLowerCase(Locale.ROOT);
-        return s.contains("india") || s.contains("remote") || s.contains("bengaluru")
+        return s.contains("india") || s.contains("pan india") || s.contains("bengaluru")
             || s.contains("bangalore") || s.contains("chennai") || s.contains("hyderabad")
             || s.contains("pune") || s.contains("mumbai") || s.contains("delhi")
             || s.contains("gurugram") || s.contains("gurgaon") || s.contains("noida")
@@ -147,13 +145,14 @@ public class PublicJobAggregatorService {
             || s.contains("coimbatore") || s.contains("jaipur") || s.contains("indore");
     }
 
-    private boolean freshOrUnknown(String posted) {
-        if (posted == null || posted.isBlank() || posted.equals("Not specified")) return true;
+    private boolean isFreshPostedDate(String posted) {
+        // Enforce the 30-day window: missing or unparseable dates are not advertised as fresh.
+        if (posted == null || posted.isBlank() || posted.equals("Not specified")) return false;
         try {
             LocalDate date = LocalDate.parse(posted);
-            return !date.isBefore(LocalDate.now(ZoneOffset.UTC).minusDays(MAX_AGE_DAYS))
-                && !date.isAfter(LocalDate.now(ZoneOffset.UTC).plusDays(1));
-        } catch (Exception ex) { return true; }
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            return !date.isBefore(today.minusDays(MAX_AGE_DAYS)) && !date.isAfter(today.plusDays(1));
+        } catch (Exception ex) { return false; }
     }
 
     private String safeError(Exception ex) {
@@ -211,9 +210,9 @@ public class PublicJobAggregatorService {
         } catch(Exception ex){ errors.put("Jobicy",safeError(ex)); LOG.warning("Jobicy feed unavailable: "+safeError(ex)); }
     }
 
-    private void add(Map<Long,Job> out,String source,String title,String company,String location,String description,
+    private boolean add(Map<Long,Job> out,String source,String title,String company,String location,String description,
                      String url,String posted,List<String> skills,Map<String,Integer> counts) {
-        if(title==null||title.isBlank()||company==null||company.isBlank()||!validHttps(url)) return;
+        if(title==null||title.isBlank()||company==null||company.isBlank()||!validHttps(url)) return false;
         String loc = location==null||location.isBlank()?"Not specified":location.trim();
         String key=(company+"|"+title+"|"+loc).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9|]","");
         long id=stableId(source+"|"+key);
@@ -221,8 +220,9 @@ public class PublicJobAggregatorService {
         Job job=new Job(id,title.trim(),company.trim(),source,loc,mode,0,0,"Not disclosed",
             "Not specified",posted==null||posted.isBlank()?"Not specified":posted,
             skills==null?List.of():skills,"Not specified",url.trim());
-        out.putIfAbsent(id,job);
+        if (out.putIfAbsent(id,job) != null) return false;
         counts.merge(source,1,Integer::sum);
+        return true;
     }
 
     private boolean validHttps(String value) {
