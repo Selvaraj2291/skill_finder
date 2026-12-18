@@ -3,8 +3,10 @@ package com.skillfinder.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.skillfinder.model.Job;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriComponentsBuilder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.*;
@@ -13,17 +15,38 @@ import java.util.*;
 import java.util.logging.Logger;
 
 /**
- * Keyless public job feeds. These broaden discovery but are not a substitute
- * for employer career sites; every result retains its original application URL.
+ * Aggregates public job feeds and India-focused commercial job APIs.
+ * Credentials are read only from environment-backed Spring properties.
  */
 @Service
 public class PublicJobAggregatorService {
     private static final Logger LOG = Logger.getLogger(PublicJobAggregatorService.class.getName());
+    private static final int MAX_AGE_DAYS = 30;
+    private static final List<String> INDIA_QUERIES = List.of(
+        "software developer", "Java developer", "data analyst", "business analyst",
+        "QA tester", "cloud engineer", "project manager", "sales executive",
+        "customer support", "accountant", "marketing executive", "fresher graduate"
+    );
     private final RestClient http = RestClient.builder().build();
     private final ObjectMapper mapper = new ObjectMapper();
+    private final String adzunaAppId;
+    private final String adzunaAppKey;
+    private final String joobleApiKey;
+
+    public PublicJobAggregatorService(
+            @Value("${ADZUNA_APP_ID:}") String adzunaAppId,
+            @Value("${ADZUNA_APP_KEY:}") String adzunaAppKey,
+            @Value("${JOOBLE_API_KEY:}") String joobleApiKey) {
+        this.adzunaAppId = adzunaAppId == null ? "" : adzunaAppId.trim();
+        this.adzunaAppKey = adzunaAppKey == null ? "" : adzunaAppKey.trim();
+        this.joobleApiKey = joobleApiKey == null ? "" : joobleApiKey.trim();
+    }
 
     public List<Job> discover(Map<String,Integer> sourceCounts, Map<String,String> errors) {
         Map<Long,Job> jobs = new LinkedHashMap<>();
+        // India-specific sources are queried first; public remote feeds supplement them.
+        fetchAdzunaIndia(jobs, sourceCounts, errors);
+        fetchJoobleIndia(jobs, sourceCounts, errors);
         fetchArbeitnow(jobs, sourceCounts, errors);
         fetchRemotive(jobs, sourceCounts, errors);
         fetchRemoteOk(jobs, sourceCounts, errors);
@@ -33,10 +56,111 @@ public class PublicJobAggregatorService {
 
     private JsonNode get(String url) {
         try {
-            String body = http.get().uri(url).header("User-Agent","SkillFinder/1.0 (public job feed reader)")
+            String body = http.get().uri(url).header("User-Agent","SkillFinder/1.0 (job discovery)")
                     .retrieve().body(String.class);
             return mapper.readTree(body);
         } catch (Exception ex) { throw new IllegalStateException(ex.getClass().getSimpleName()); }
+    }
+
+    private void fetchAdzunaIndia(Map<Long,Job> out, Map<String,Integer> counts, Map<String,String> errors) {
+        if (adzunaAppId.isBlank() || adzunaAppKey.isBlank()) {
+            errors.put("Adzuna India", "Missing ADZUNA_APP_ID or ADZUNA_APP_KEY");
+            return;
+        }
+        int added = 0;
+        try {
+            for (String query : INDIA_QUERIES) {
+                String url = UriComponentsBuilder.fromUriString("https://api.adzuna.com/v1/api/jobs/in/search/1")
+                    .queryParam("app_id", adzunaAppId).queryParam("app_key", adzunaAppKey)
+                    .queryParam("results_per_page", 50).queryParam("what", query)
+                    .queryParam("where", "India").queryParam("sort_by", "date")
+                    .queryParam("max_days_old", MAX_AGE_DAYS).queryParam("content-type", "application/json")
+                    .build().encode().toUriString();
+                JsonNode root = get(url);
+                JsonNode results = root.path("results");
+                if (!results.isArray()) continue;
+                for (JsonNode n : results) {
+                    String title = t(n, "title");
+                    String company = n.path("company").path("display_name").asText("");
+                    String location = n.path("location").path("display_name").asText("");
+                    String applyUrl = t(n, "redirect_url");
+                    String posted = date(t(n, "created"));
+                    if (!isIndiaLocation(location) || !freshOrUnknown(posted)) continue;
+                    add(out, "Adzuna", title, company, location, t(n, "description"), applyUrl,
+                        posted, List.of(), counts);
+                    added++;
+                }
+            }
+            counts.put("Adzuna India", added);
+            if (added == 0) errors.put("Adzuna India", "API responded successfully but returned no usable India vacancies");
+        } catch (Exception ex) {
+            errors.put("Adzuna India", safeError(ex));
+            LOG.warning("Adzuna India feed unavailable: " + safeError(ex));
+        }
+    }
+
+    private void fetchJoobleIndia(Map<Long,Job> out, Map<String,Integer> counts, Map<String,String> errors) {
+        if (joobleApiKey.isBlank()) {
+            errors.put("Jooble India", "Missing JOOBLE_API_KEY");
+            return;
+        }
+        int added = 0;
+        try {
+            // Keep this bounded well below Jooble's documented 100 requests/day/key allowance.
+            for (String query : INDIA_QUERIES.subList(0, 8)) {
+                String endpoint = "https://in.jooble.org/api/" + joobleApiKey;
+                Map<String,Object> request = Map.of(
+                    "keywords", query, "location", "India", "page", 1, "ResultOnPage", 50,
+                    "companysearch", false
+                );
+                String body = http.post().uri(endpoint).header("Content-Type", "application/json")
+                    .body(request).retrieve().body(String.class);
+                JsonNode root = mapper.readTree(body);
+                JsonNode results = root.path("jobs");
+                if (!results.isArray()) continue;
+                for (JsonNode n : results) {
+                    String title = t(n, "title"), company = t(n, "company");
+                    String location = t(n, "location"), applyUrl = t(n, "link");
+                    String posted = date(t(n, "updated"));
+                    if (!isIndiaLocation(location) || !freshOrUnknown(posted)) continue;
+                    add(out, "Jooble", title, company, location, t(n, "snippet"), applyUrl,
+                        posted, List.of(), counts);
+                    added++;
+                }
+            }
+            counts.put("Jooble India", added);
+            if (added == 0) errors.put("Jooble India", "API responded successfully but returned no usable India vacancies");
+        } catch (Exception ex) {
+            errors.put("Jooble India", safeError(ex));
+            LOG.warning("Jooble India feed unavailable: " + safeError(ex));
+        }
+    }
+
+    private boolean isIndiaLocation(String location) {
+        if (location == null || location.isBlank()) return false;
+        String s = location.toLowerCase(Locale.ROOT);
+        return s.contains("india") || s.contains("remote") || s.contains("bengaluru")
+            || s.contains("bangalore") || s.contains("chennai") || s.contains("hyderabad")
+            || s.contains("pune") || s.contains("mumbai") || s.contains("delhi")
+            || s.contains("gurugram") || s.contains("gurgaon") || s.contains("noida")
+            || s.contains("kolkata") || s.contains("ahmedabad") || s.contains("kochi")
+            || s.contains("coimbatore") || s.contains("jaipur") || s.contains("indore");
+    }
+
+    private boolean freshOrUnknown(String posted) {
+        if (posted == null || posted.isBlank() || posted.equals("Not specified")) return true;
+        try {
+            LocalDate date = LocalDate.parse(posted);
+            return !date.isBefore(LocalDate.now(ZoneOffset.UTC).minusDays(MAX_AGE_DAYS))
+                && !date.isAfter(LocalDate.now(ZoneOffset.UTC).plusDays(1));
+        } catch (Exception ex) { return true; }
+    }
+
+    private String safeError(Exception ex) {
+        // Never expose credential-bearing request URLs or response bodies in diagnostics.
+        String message = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+        return message.replaceAll("(?i)(app_key|api)/[^\\s?]+", "$1/[redacted]")
+            .replaceAll("(?i)(app_key=)[^&\\s]+", "$1[redacted]");
     }
 
     private void fetchArbeitnow(Map<Long,Job> out, Map<String,Integer> counts, Map<String,String> errors) {
@@ -53,7 +177,7 @@ public class PublicJobAggregatorService {
                 }
                 if(root.path("links").path("next").isNull()) break;
             }
-        } catch(Exception ex){ errors.put("Arbeitnow",ex.getMessage()); LOG.warning("Arbeitnow feed unavailable: "+ex.getMessage()); }
+        } catch(Exception ex){ errors.put("Arbeitnow",safeError(ex)); LOG.warning("Arbeitnow feed unavailable: "+safeError(ex)); }
     }
 
     private void fetchRemotive(Map<Long,Job> out, Map<String,Integer> counts, Map<String,String> errors) {
@@ -63,7 +187,7 @@ public class PublicJobAggregatorService {
             if(data.isArray()) for(JsonNode n:data) add(out,"Remotive",t(n,"title"),t(n,"company_name"),
                     t(n,"candidate_required_location"),t(n,"description"),t(n,"url"),date(t(n,"publication_date")),
                     tags(n.path("tags")),counts);
-        } catch(Exception ex){ errors.put("Remotive",ex.getMessage()); LOG.warning("Remotive feed unavailable: "+ex.getMessage()); }
+        } catch(Exception ex){ errors.put("Remotive",safeError(ex)); LOG.warning("Remotive feed unavailable: "+safeError(ex)); }
     }
 
     private void fetchRemoteOk(Map<Long,Job> out, Map<String,Integer> counts, Map<String,String> errors) {
@@ -75,7 +199,7 @@ public class PublicJobAggregatorService {
                 add(out,"Remote OK",t(n,"position"),t(n,"company"),t(n,"location"),t(n,"description"),
                     url,date(t(n,"date")),tags(n.path("tags")),counts);
             }
-        } catch(Exception ex){ errors.put("Remote OK",ex.getMessage()); LOG.warning("Remote OK feed unavailable: "+ex.getMessage()); }
+        } catch(Exception ex){ errors.put("Remote OK",safeError(ex)); LOG.warning("Remote OK feed unavailable: "+safeError(ex)); }
     }
 
     private void fetchJobicy(Map<Long,Job> out, Map<String,Integer> counts, Map<String,String> errors) {
@@ -83,23 +207,29 @@ public class PublicJobAggregatorService {
             JsonNode root=get("https://jobicy.com/api/v2/remote-jobs?count=100");
             JsonNode data=root.path("jobs");
             if(data.isArray()) for(JsonNode n:data) add(out,"Jobicy",t(n,"jobTitle"),t(n,"companyName"),
-                t(n,"jobGeo"),t(n,"jobDescription"),t(n,"url"),date(t(n,"pubDate")),
-                tags(n.path("jobIndustry")),counts);
-        } catch(Exception ex){ errors.put("Jobicy",ex.getMessage()); LOG.warning("Jobicy feed unavailable: "+ex.getMessage()); }
+                t(n,"jobGeo"),t(n,"jobDescription"),t(n,"url"),date(t(n,"pubDate")),tags(n.path("jobIndustry")),counts);
+        } catch(Exception ex){ errors.put("Jobicy",safeError(ex)); LOG.warning("Jobicy feed unavailable: "+safeError(ex)); }
     }
 
     private void add(Map<Long,Job> out,String source,String title,String company,String location,String description,
                      String url,String posted,List<String> skills,Map<String,Integer> counts) {
-        if(title.isBlank()||company.isBlank()||!url.startsWith("https://")) return;
-        String key=(company+"|"+title+"|"+location).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9|]","");
+        if(title==null||title.isBlank()||company==null||company.isBlank()||!validHttps(url)) return;
+        String loc = location==null||location.isBlank()?"Not specified":location.trim();
+        String key=(company+"|"+title+"|"+loc).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9|]","");
         long id=stableId(source+"|"+key);
-        String mode=location.toLowerCase(Locale.ROOT).contains("remote")?"Remote":"Not specified";
-        Job job=new Job(id,title,company,source,location.isBlank()?"Not specified":location,mode,
-            0,0,"Not disclosed","Not specified",posted,skills,"Not specified",url);
+        String mode=loc.toLowerCase(Locale.ROOT).contains("remote")?"Remote":"Not specified";
+        Job job=new Job(id,title.trim(),company.trim(),source,loc,mode,0,0,"Not disclosed",
+            "Not specified",posted==null||posted.isBlank()?"Not specified":posted,
+            skills==null?List.of():skills,"Not specified",url.trim());
         out.putIfAbsent(id,job);
         counts.merge(source,1,Integer::sum);
     }
 
+    private boolean validHttps(String value) {
+        if(value==null||!value.startsWith("https://")) return false;
+        try { java.net.URI uri=java.net.URI.create(value); return uri.getHost()!=null
+            && (uri.getScheme().equalsIgnoreCase("https")); } catch(Exception ex){return false;}
+    }
     private String t(JsonNode n,String field){ JsonNode v=n.path(field); return v.isMissingNode()||v.isNull()?"":v.asText("").trim(); }
     private boolean bool(JsonNode n,String field){return n.path(field).asBoolean(false);}
     private List<String> tags(JsonNode n){
@@ -108,10 +238,11 @@ public class PublicJobAggregatorService {
         return List.copyOf(values);
     }
     private String date(String raw){
-        if(raw.isBlank()) return "Not specified";
+        if(raw==null||raw.isBlank()) return "Not specified";
         try{return Instant.parse(raw).atZone(ZoneOffset.UTC).toLocalDate().toString();}catch(Exception ignored){}
         try{return OffsetDateTime.parse(raw).toLocalDate().toString();}catch(Exception ignored){}
         try{return LocalDate.parse(raw.substring(0,10)).toString();}catch(Exception ignored){}
+        try{return Instant.ofEpochMilli(Long.parseLong(raw)).atZone(ZoneOffset.UTC).toLocalDate().toString();}catch(Exception ignored){}
         return "Not specified";
     }
     private long stableId(String value){
