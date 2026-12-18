@@ -239,6 +239,29 @@ public class PublicJobAggregatorService {
         } catch(Exception ex){ errors.put("Jobicy",safeError(ex)); LOG.warning("Jobicy feed unavailable: "+safeError(ex)); }
     }
 
+    static double[] extractExperience(String text) {
+        String value = text == null ? "" : text.toLowerCase(Locale.ROOT);
+        java.util.regex.Matcher range = java.util.regex.Pattern.compile(
+            "(?<![a-z0-9])(\\d+(?:\\.\\d+)?)\\s*(?:-|–|—|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)").matcher(value);
+        if (range.find()) {
+            double lower=Double.parseDouble(range.group(1)), upper=Double.parseDouble(range.group(2));
+            if (upper>=lower) return new double[]{lower,upper};
+        }
+        java.util.regex.Matcher minimum=java.util.regex.Pattern.compile(
+            "(?:minimum(?:\\s+of)?|min\\.?|at least)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:\\+\\s*)?(?:years?|yrs?)|(?<![a-z0-9])(\\d+(?:\\.\\d+)?)\\s*\\+\\s*(?:years?|yrs?)").matcher(value);
+        if(minimum.find()) {
+            double lower=Double.parseDouble(minimum.group(1)!=null?minimum.group(1):minimum.group(2));
+            return new double[]{lower,Math.max(lower,15)};
+        }
+        java.util.regex.Matcher simple=java.util.regex.Pattern.compile(
+            "(?<![a-z0-9])(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)\\s*(?:of)?\\s*(?:relevant |professional |work )?(?:experience|exp)").matcher(value);
+        if(simple.find()) {
+            double lower=Double.parseDouble(simple.group(1));
+            return new double[]{lower,Math.max(lower,15)};
+        }
+        return new double[]{0,0};
+    }
+
     private boolean add(Map<Long,Job> out,String source,String title,String company,String location,String description,
                      String url,String posted,List<String> skills,Map<String,Integer> counts) {
         if(title==null||title.isBlank()||company==null||company.isBlank()||!validHttps(url)) return false;
@@ -246,7 +269,8 @@ public class PublicJobAggregatorService {
         String key=(company+"|"+title+"|"+loc).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9|]","");
         long id=stableId(source+"|"+key);
         String mode=loc.toLowerCase(Locale.ROOT).contains("remote")?"Remote":"Not specified";
-        Job job=new Job(id,title.trim(),company.trim(),source,loc,mode,0,0,"Not disclosed",
+        double[] experience=extractExperience(Objects.toString(title,"")+" "+Objects.toString(description,""));
+        Job job=new Job(id,title.trim(),company.trim(),source,loc,mode,experience[0],experience[1],"Not disclosed",
             "Not specified",posted==null||posted.isBlank()?"Not specified":posted,
             skills==null?List.of():skills,"Not specified",url.trim());
         if (out.putIfAbsent(id,job) != null) return false;
