@@ -532,7 +532,7 @@ public class ExternalJobFeedService {
     private void add(Map<Long, Job> unique, String key, String title, String company,
                      String rawLocation, String description, String mode, String date, String url) {
         long id = stableId(key);
-        double[] experience = extractExperience(description);
+        double[] experience = extractExperience(Objects.toString(title, "") + " " + Objects.toString(description, ""));
         List<String> skills = extractSkills(description);
         String actualMode = mode == null || mode.isBlank() ? "Not specified" : mode;
         if (actualMode.equalsIgnoreCase("Not specified")) actualMode = extractWorkMode(description);
@@ -623,7 +623,7 @@ public class ExternalJobFeedService {
     private double[] extractExperience(String description) {
         String value = description == null ? "" : description.toLowerCase(Locale.ROOT);
         java.util.regex.Matcher range = java.util.regex.Pattern.compile(
-                "(\\d+(?:\\.\\d+)?)\\s*(?:-|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)(?:\\s+of)?(?:\\s+(?:relevant|professional|work|industry))?(?:\\s+(?:experience|exp))?")
+                "(\\d+(?:\\.\\d+)?)\\s*(?:-|–|—|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)(?:\\s+of)?(?:\\s+(?:relevant|professional|work|industry))?(?:\\s+(?:experience|exp))?")
                 .matcher(value);
         if (range.find()) {
             double lower = Double.parseDouble(range.group(1)), upper = Double.parseDouble(range.group(2));

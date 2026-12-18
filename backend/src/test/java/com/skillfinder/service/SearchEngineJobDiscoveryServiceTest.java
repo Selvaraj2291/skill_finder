@@ -38,6 +38,12 @@ class SearchEngineJobDiscoveryServiceTest {
         assertEquals(0, service.getStatus().get("jobs"));
     }
     @Test
+    void extractsExperienceFromJobTitleAsWellAsDescription() {
+        assertArrayEquals(new double[]{2, 5},
+                SearchEngineJobDiscoveryService.extractExperience("Senior Engineer - 2–5 years"));
+    }
+
+    @Test
     void extractsExplicitExperienceRangesAndMinimumsFromSearchListings() {
         assertArrayEquals(new double[]{2, 5},
                 SearchEngineJobDiscoveryService.extractExperience("Requires 2-5 years of relevant experience"));

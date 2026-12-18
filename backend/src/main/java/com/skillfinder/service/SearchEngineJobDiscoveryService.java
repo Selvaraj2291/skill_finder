@@ -128,7 +128,7 @@ public class SearchEngineJobDiscoveryService {
                             String mode = value(item.path("detected_extensions"), "work_from_home")
                                     .equalsIgnoreCase("true") ? "Remote" : "Not specified";
                             List<String> skills = extractSkills(title + " " + description);
-                            double[] experience = extractExperience(description);
+                            double[] experience = extractExperience(title + " " + description);
                             Job job = new Job(stableId(key), title, company, "Search engine listing",
                                     location.isBlank() ? "Not specified" : location, mode,
                                     experience[0], experience[1], "Not disclosed", "Not specified", posted, skills,
@@ -215,7 +215,7 @@ public class SearchEngineJobDiscoveryService {
     static double[] extractExperience(String description) {
         String value = description == null ? "" : description.toLowerCase(Locale.ROOT);
         java.util.regex.Matcher range = java.util.regex.Pattern.compile(
-                "(\\d+(?:\\.\\d+)?)\\s*(?:-|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)").matcher(value);
+                "(?<![a-z0-9])(\\d+(?:\\.\\d+)?)\\s*(?:-|–|—|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?)").matcher(value);
         if (range.find()) {
             double lower = Double.parseDouble(range.group(1)), upper = Double.parseDouble(range.group(2));
             if (upper >= lower) return new double[]{lower, upper};
